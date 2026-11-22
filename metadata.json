@@ -1,0 +1,6 @@
+{
+  "name": "VeriChain Registry",
+  "description": "QR-powered product warranty management and batch inventory tracking platform for Manufacturers, Shopkeepers, and Customers.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
