@@ -1,0 +1,513 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Factory,
+  Store,
+  UserCheck,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  Building,
+  User,
+  Phone,
+  MapPin,
+  FileText,
+  AlertCircle,
+  Loader2,
+  ArrowRight,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import type { AuthRole } from '../types/auth';
+
+export const AuthPage: React.FC = () => {
+  const { login, registerManufacturer, registerShopkeeper } = useAuth();
+
+  const [activeRole, setActiveRole] = useState<AuthRole>('MANUFACTURER');
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  // Form states
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [name, setName] = useState(''); // representative or owner name
+  const [mobileNumber, setMobileNumber] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [shopName, setShopName] = useState('');
+  const [shopAddress, setShopAddress] = useState('');
+  const [gstin, setGstin] = useState('');
+
+  // Customer UI state
+  const [customerMobile, setCustomerMobile] = useState('');
+
+  const resetFormState = () => {
+    setErrorMessage('');
+    setPassword('');
+    setConfirmPassword('');
+  };
+
+  const handleRoleChange = (role: AuthRole) => {
+    setActiveRole(role);
+    setIsRegisterMode(false);
+    resetFormState();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+
+    if (activeRole === 'CUSTOMER') {
+      return;
+    }
+
+    if (!email.trim() || !password) {
+      setErrorMessage('Please fill in all required credentials.');
+      return;
+    }
+
+    if (isRegisterMode) {
+      if (password !== confirmPassword) {
+        setErrorMessage('Passwords do not match. Please re-enter.');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMessage('Password must be at least 6 characters long.');
+        return;
+      }
+      if (!name.trim()) {
+        setErrorMessage(
+          activeRole === 'MANUFACTURER'
+            ? 'Representative name is required.'
+            : 'Shop owner name is required.'
+        );
+        return;
+      }
+      if (!mobileNumber.trim()) {
+        setErrorMessage('Mobile number is required.');
+        return;
+      }
+
+      if (activeRole === 'MANUFACTURER' && !companyName.trim()) {
+        setErrorMessage('Company name is required.');
+        return;
+      }
+
+      if (activeRole === 'SHOPKEEPER') {
+        if (!shopName.trim()) {
+          setErrorMessage('Shop name is required.');
+          return;
+        }
+        if (!shopAddress.trim()) {
+          setErrorMessage('Shop address is required.');
+          return;
+        }
+      }
+    }
+
+    setLoading(true);
+
+    try {
+      if (isRegisterMode) {
+        if (activeRole === 'MANUFACTURER') {
+          await registerManufacturer({
+            companyName: companyName.trim(),
+            representativeName: name.trim(),
+            email: email.trim(),
+            mobileNumber: mobileNumber.trim(),
+            password,
+            gstin: gstin.trim() || undefined,
+          });
+        } else if (activeRole === 'SHOPKEEPER') {
+          await registerShopkeeper({
+            shopName: shopName.trim(),
+            ownerName: name.trim(),
+            email: email.trim(),
+            mobileNumber: mobileNumber.trim(),
+            shopAddress: shopAddress.trim(),
+            password,
+            gstin: gstin.trim() || undefined,
+          });
+        }
+      } else {
+        await login({
+          email: email.trim(),
+          password,
+        });
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center px-4 py-8 relative overflow-hidden font-sans">
+      {/* Background radial gradient glow */}
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-blue-600/10 blur-[130px] rounded-full pointer-events-none" />
+      <div className="absolute bottom-10 right-10 w-[350px] h-[350px] bg-purple-600/10 blur-[110px] rounded-full pointer-events-none" />
+
+      <div className="w-full max-w-md z-10 space-y-6">
+        {/* Brand Header */}
+        <div className="text-center space-y-2">
+          <div className="inline-flex items-center justify-center gap-2.5 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-800 shadow-inner">
+            <ShieldCheck className="w-5 h-5 text-blue-400" />
+            <span className="text-sm font-semibold tracking-wide text-slate-200">Trackora Registry</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            {activeRole === 'MANUFACTURER'
+              ? 'Manufacturer Portal'
+              : activeRole === 'SHOPKEEPER'
+                ? 'Shopkeeper Portal'
+                : 'Customer Warranty Access'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-400">
+            {activeRole === 'MANUFACTURER'
+              ? 'Register and sign in to issue QR-based electronic products and durable batches.'
+              : activeRole === 'SHOPKEEPER'
+                ? 'Sign in to register digital warranties and manage durable inventory stock.'
+                : 'Scan & verify authentic product warranties and expiry notifications.'}
+          </p>
+        </div>
+
+        {/* 3 Role Selection Tabs */}
+        <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-900/80 border border-slate-800 rounded-2xl shadow-xl">
+          <button
+            type="button"
+            onClick={() => handleRoleChange('MANUFACTURER')}
+            className={`flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-xs font-medium transition-all ${
+              activeRole === 'MANUFACTURER'
+                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-950/60'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+            }`}
+          >
+            <Factory className="w-4 h-4" />
+            <span>Manufacturer</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleRoleChange('SHOPKEEPER')}
+            className={`flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-xs font-medium transition-all ${
+              activeRole === 'SHOPKEEPER'
+                ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-950/60'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+            }`}
+          >
+            <Store className="w-4 h-4" />
+            <span>Shopkeeper</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleRoleChange('CUSTOMER')}
+            className={`flex flex-col items-center gap-1 py-2 px-1 rounded-xl text-xs font-medium transition-all ${
+              activeRole === 'CUSTOMER'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-950/60'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+            }`}
+          >
+            <UserCheck className="w-4 h-4" />
+            <span>Customer</span>
+          </button>
+        </div>
+
+        {/* Main Form Card */}
+        <div className="bg-slate-900/90 border border-slate-800/90 rounded-2xl p-6 sm:p-7 shadow-2xl backdrop-blur-md">
+          {/* Error Banner */}
+          {errorMessage && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mb-5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5 leading-relaxed"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+              <span>{errorMessage}</span>
+            </motion.div>
+          )}
+
+          {/* CUSTOMER TAB CONTENT */}
+          {activeRole === 'CUSTOMER' ? (
+            <div className="space-y-5">
+              <div className="p-4 rounded-xl bg-indigo-950/40 border border-indigo-800/40 text-slate-300 text-xs leading-relaxed space-y-2">
+                <div className="flex items-center gap-2 text-indigo-300 font-semibold text-xs">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Verified Purchase Access</span>
+                </div>
+                <p>
+                  Customer access to Trackora digital warranties is created during verified product
+                  purchase.
+                </p>
+                <p className="text-slate-400 text-[11px]">
+                  When an authorized shopkeeper registers an electronic gadget or durable batch for you,
+                  an instant OTP verification challenge is sent to your mobile. Independent customer
+                  sign-up is disabled to prevent counterfeit warranty registrations.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Registered Mobile Number</label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    placeholder="+91 98765 43210"
+                    value={customerMobile}
+                    onChange={(e) => setCustomerMobile(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled
+                className="w-full py-2.5 px-4 bg-slate-800/80 border border-slate-700/60 rounded-xl text-xs font-semibold text-slate-400 cursor-not-allowed flex items-center justify-center gap-2 shadow-xs"
+              >
+                <span>Send Verification OTP</span>
+                <span className="text-[10px] uppercase tracking-wider bg-slate-900 px-2 py-0.5 rounded-md border border-slate-700 text-slate-400">
+                  Coming Soon
+                </span>
+              </button>
+            </div>
+          ) : (
+            /* MANUFACTURER & SHOPKEEPER FORM */
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Form Mode Header (Sign in vs Register) */}
+              <div className="flex items-center justify-between pb-1 border-b border-slate-800">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  {isRegisterMode ? 'Create Business Account' : 'Account Sign In'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRegisterMode(!isRegisterMode);
+                    resetFormState();
+                  }}
+                  className="text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  {isRegisterMode ? 'Have an account? Sign In' : 'New here? Register'}
+                </button>
+              </div>
+
+              {/* Registration Specific Fields */}
+              <AnimatePresence>
+                {isRegisterMode && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="space-y-3.5 overflow-hidden"
+                  >
+                    {/* Organization Name (Company vs Shop) */}
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-slate-300">
+                        {activeRole === 'MANUFACTURER' ? 'Company Name *' : 'Shop / Store Name *'}
+                      </label>
+                      <div className="relative">
+                        <Building className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          required
+                          placeholder={
+                            activeRole === 'MANUFACTURER'
+                              ? 'e.g. Apex Electronics Ltd'
+                              : 'e.g. Metro Tech Appliances'
+                          }
+                          value={activeRole === 'MANUFACTURER' ? companyName : shopName}
+                          onChange={(e) =>
+                            activeRole === 'MANUFACTURER'
+                              ? setCompanyName(e.target.value)
+                              : setShopName(e.target.value)
+                          }
+                          className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Person Name (Representative vs Owner) */}
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-slate-300">
+                        {activeRole === 'MANUFACTURER'
+                          ? 'Authorized Representative Name *'
+                          : 'Store Owner Name *'}
+                      </label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Rajesh Kumar"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Mobile Number */}
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-slate-300">Mobile Number *</label>
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="tel"
+                          required
+                          placeholder="+91 98201 11223"
+                          value={mobileNumber}
+                          onChange={(e) => setMobileNumber(e.target.value)}
+                          className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Shop Address (Shopkeeper only) */}
+                    {activeRole === 'SHOPKEEPER' && (
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-300">Shop / Store Address *</label>
+                        <div className="relative">
+                          <MapPin className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                          <textarea
+                            rows={2}
+                            required
+                            placeholder="e.g. Shop 4, Linking Road, Bandra West, Mumbai"
+                            value={shopAddress}
+                            onChange={(e) => setShopAddress(e.target.value)}
+                            className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all resize-none"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Optional GSTIN */}
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-slate-400">
+                        GSTIN <span className="text-[11px] text-slate-500">(Optional)</span>
+                      </label>
+                      <div className="relative">
+                        <FileText className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          placeholder="e.g. 27AAPCA1234F1Z5"
+                          value={gstin}
+                          onChange={(e) => setGstin(e.target.value)}
+                          className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all uppercase"
+                        />
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Email Address */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">
+                  {activeRole === 'MANUFACTURER' ? 'Business Email *' : 'Email Address *'}
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="name@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* Password */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">Password *</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full pl-10 pr-10 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Confirm Password (Register mode only) */}
+              {isRegisterMode && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Confirm Password *</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      placeholder="••••••••"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="w-full pl-10 pr-10 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                disabled={loading}
+                className={`w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white transition-all shadow-lg flex items-center justify-center gap-2 mt-2 ${
+                  activeRole === 'MANUFACTURER'
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-blue-950/60'
+                    : 'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 shadow-teal-950/60'
+                } ${loading ? 'opacity-80 cursor-wait' : ''}`}
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{isRegisterMode ? 'Registering Account...' : 'Authenticating...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {isRegisterMode
+                        ? activeRole === 'MANUFACTURER'
+                          ? 'Register Manufacturer'
+                          : 'Register Shopkeeper'
+                        : `Sign In as ${activeRole === 'MANUFACTURER' ? 'Manufacturer' : 'Shopkeeper'}`}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Security & In-Memory Note */}
+        <p className="text-center text-[11px] text-slate-500">
+          🔒 Secure authentication with BCrypt &amp; signed JWT. Session is maintained in-memory for security.
+        </p>
+      </div>
+    </div>
+  );
+};

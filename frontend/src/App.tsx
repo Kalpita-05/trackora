@@ -7,6 +7,7 @@ import {
   Cpu,
   Factory,
   LayoutDashboard,
+  LogOut,
   Menu,
   RotateCcw,
   ShieldCheck,
@@ -17,6 +18,8 @@ import {
 import { CustomerWorkspace } from './components/CustomerWorkspace';
 import { ManufacturerWorkspace } from './components/ManufacturerWorkspace';
 import { ShopkeeperWorkspace } from './components/ShopkeeperWorkspace';
+import { AuthPage } from './components/AuthPage';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { fetchRegistryState, resetDemoData } from './lib/api';
 import { normalizeMobileDisplay } from './lib/format';
 import type { RegistryStateResponse, UserRole } from './types/domain';
@@ -25,16 +28,26 @@ type ManufacturerTab = 'overview' | 'electronics' | 'batches';
 type ShopkeeperTab = 'overview' | 'electronics' | 'batches' | 'notifications';
 type CustomerTab = 'gadgets' | 'notifications';
 
-export default function App() {
-  const [role, setRole] = useState<UserRole>('manufacturer');
+function AppContent() {
+  const { user, isAuthenticated, logout } = useAuth();
+
+  // Route protection: If user is not authenticated, render login/register page as entry point
+  if (!isAuthenticated || !user) {
+    return <AuthPage />;
+  }
+
+  // Derive role strictly from authenticated database account (never trust client/mock role switching)
+  const role: UserRole = user.role.toLowerCase() as UserRole;
+
   const [mfgTab, setMfgTab] = useState<ManufacturerTab>('overview');
   const [shopTab, setShopTab] = useState<ShopkeeperTab>('overview');
   const [custTab, setCustTab] = useState<CustomerTab>('gadgets');
 
-  const [shopkeeperMobile, setShopkeeperMobile] = useState('+91 98201 44110');
-  const [shopkeeperName, setShopkeeperName] = useState('Metro Digital Appliances');
-  const [customerMobile, setCustomerMobile] = useState('+91 98765 43210');
-  const [customerName, setCustomerName] = useState('Aarav Kulkarni');
+  // Seed shopkeeper & customer contact details from authenticated user profile
+  const [shopkeeperMobile, setShopkeeperMobile] = useState(user.mobileNumber || '+91 98201 44110');
+  const [shopkeeperName, setShopkeeperName] = useState(user.shopName || user.name || 'Metro Digital Appliances');
+  const [customerMobile, setCustomerMobile] = useState(user.mobileNumber || '+91 98765 43210');
+  const [customerName, setCustomerName] = useState(user.name || 'Aarav Kulkarni');
 
   const [state, setState] = useState<RegistryStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -112,20 +125,17 @@ export default function App() {
 
   const breadcrumb = getBreadcrumb();
 
-  const roleHighlightClass =
-    role === 'manufacturer'
-      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-lg shadow-blue-950/50'
-      : role === 'shopkeeper'
-        ? 'bg-gradient-to-r from-teal-600 to-emerald-600 shadow-lg shadow-teal-950/50'
-        : 'bg-gradient-to-r from-indigo-600 to-violet-600 shadow-lg shadow-indigo-950/50';
-
   const renderSidebarNav = () => (
     <div className="flex flex-col h-full justify-between bg-slate-950 text-slate-100">
       <div className="space-y-6">
+        {/* Trackora Application Header */}
         <div className="px-5 pt-5 pb-4 border-b border-slate-800/80 flex items-center justify-between">
-          <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
-            VeriChain
-          </span>
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-6 h-6 text-blue-400" />
+            <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
+              Trackora
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
@@ -136,54 +146,38 @@ export default function App() {
           </button>
         </div>
 
-        <div className="px-3 space-y-2">
-          <p className="px-2 text-xs font-medium text-slate-400">Switch User Role</p>
-          <div className="space-y-1">
-            {[
-              { id: 'manufacturer' as const, label: 'Manufacturer', icon: Factory, count: 0 },
-              { id: 'shopkeeper' as const, label: 'Shopkeeper', icon: Store, count: unreadShopNotifications },
-              { id: 'customer' as const, label: 'Customer', icon: UserCheck, count: unreadCustomerNotifications },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active = role === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setRole(item.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`relative w-full flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-xl transition-colors whitespace-nowrap ${
-                    active ? 'text-white' : 'text-slate-300 hover:text-white hover:bg-slate-900'
-                  }`}
-                >
-                  {active && (
-                    <motion.div
-                      layoutId="active-role-pill"
-                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                      className={`absolute inset-0 rounded-xl ${roleHighlightClass}`}
-                    />
-                  )}
-                  <span className="relative z-10 flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    {item.label}
-                  </span>
-                  {item.count > 0 && (
-                    <span
-                      className={`relative z-10 font-mono text-xs tabular-nums ${
-                        active ? 'text-white/95 font-semibold' : 'text-amber-400 font-semibold'
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+        {/* Authenticated Account Profile Card (Replaces manual role switching) */}
+        <div className="px-3">
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2 shadow-inner">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Active Account
+              </span>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                  role === 'manufacturer'
+                    ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                    : role === 'shopkeeper'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                }`}
+              >
+                {user.role}
+              </span>
+            </div>
+
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-white truncate">
+                {user.companyName || user.shopName || user.name}
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {user.name} {user.email ? `• ${user.email}` : ''}
+              </p>
+            </div>
           </div>
         </div>
 
+        {/* Role-Specific Workspace Views */}
         <div className="px-3 space-y-2">
           <p className="px-2 text-xs font-medium text-slate-400">Workspace Views</p>
 
@@ -215,8 +209,10 @@ export default function App() {
                         className="absolute inset-0 bg-slate-800/90 border border-slate-700/80 rounded-xl"
                       />
                     )}
-                    <Icon className="relative z-10 w-4 h-4 shrink-0" />
-                    <span className="relative z-10">{navItem.label}</span>
+                    <span className="relative z-10 flex items-center gap-2.5">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      {navItem.label}
+                    </span>
                   </button>
                 );
               })}
@@ -229,7 +225,12 @@ export default function App() {
                 { id: 'overview' as const, label: 'Overview', icon: LayoutDashboard, count: 0 },
                 { id: 'electronics' as const, label: 'Electronic Warranties', icon: Cpu, count: 0 },
                 { id: 'batches' as const, label: 'Durable Batch Stock', icon: Boxes, count: 0 },
-                { id: 'notifications' as const, label: 'Notifications', icon: Bell, count: unreadShopNotifications },
+                {
+                  id: 'notifications' as const,
+                  label: 'Alerts & Reminders',
+                  icon: Bell,
+                  count: unreadShopNotifications,
+                },
               ].map((navItem) => {
                 const Icon = navItem.icon;
                 const active = shopTab === navItem.id;
@@ -311,21 +312,28 @@ export default function App() {
         </div>
       </div>
 
+      {/* Sidebar Footer: Sample reset & Logout button */}
       <div className="p-4 border-t border-slate-800/80 space-y-3">
-        <div className="text-xs text-slate-400 space-y-1">
-          <p className="font-medium text-slate-200">Tracking Model</p>
-          <p>Electronics: Unit QR · Customer Warranty</p>
-          <p>Durables: Batch QR · Shopkeeper Stock</p>
-        </div>
         <motion.button
           type="button"
           whileTap={{ scale: 0.97 }}
           onClick={handleResetDemo}
           disabled={resetting}
-          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded-xl hover:bg-slate-800 transition-colors"
+          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-xl hover:bg-slate-850 hover:text-white transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           {resetting ? 'Resetting...' : 'Reset Sample Registry'}
+        </motion.button>
+
+        {/* Secure Logout Action */}
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.97 }}
+          onClick={logout}
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl hover:bg-rose-500/20 hover:text-rose-300 transition-colors shadow-xs"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Sign Out</span>
         </motion.button>
       </div>
     </div>
@@ -505,5 +513,13 @@ export default function App() {
         </div>
       </div>
     </MotionConfig>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
   );
 }
