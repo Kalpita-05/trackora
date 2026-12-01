@@ -121,16 +121,24 @@ export function OtpVerificationStep({
               <MessageSquareText className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
               <div className="text-xs text-blue-900">
                 <p className="font-medium">Verification SMS sent to {challenge.maskedMobile}</p>
-                <p className="text-blue-800 mt-0.5">
-                  Demo OTP code:{' '}
-                  <button
-                    type="button"
-                    onClick={() => setOtpInput(challenge.demoOtp)}
-                    className="font-mono font-semibold underline decoration-blue-400 hover:text-blue-950"
-                  >
-                    {challenge.demoOtp}
-                  </button>{' '}
-                  (click code to fill)
+                {challenge.demoOtp ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="text-blue-800">Verification OTP:</span>
+                    <button
+                      type="button"
+                      onClick={() => setOtpInput(challenge.demoOtp || '')}
+                      className="inline-flex items-center px-2 py-0.5 bg-blue-600 text-white rounded font-mono font-bold hover:bg-blue-700 text-xs shadow-xs"
+                      title="Click to auto-fill"
+                    >
+                      {challenge.demoOtp}
+                    </button>
+                    <span className="text-slate-500 text-[11px]">(Click code to auto-fill)</span>
+                  </div>
+                ) : (
+                  <p className="text-slate-600 mt-0.5">Please enter the 6-digit code received on customer's phone.</p>
+                )}
+                <p className="text-[11px] text-slate-500 mt-1">
+                  💡 In development mode, the OTP is also logged in your backend terminal console.
                 </p>
               </div>
             </div>

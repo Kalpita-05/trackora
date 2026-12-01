@@ -9,7 +9,6 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  RotateCcw,
   ShieldCheck,
   Store,
   UserCheck,
@@ -19,8 +18,9 @@ import { CustomerWorkspace } from './components/CustomerWorkspace';
 import { ManufacturerWorkspace } from './components/ManufacturerWorkspace';
 import { ShopkeeperWorkspace } from './components/ShopkeeperWorkspace';
 import { AuthPage } from './components/AuthPage';
+import { PublicScanPage } from './pages/PublicScanPage';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { fetchRegistryState, resetDemoData } from './lib/api';
+import { fetchRegistryState } from './lib/api';
 import { normalizeMobileDisplay } from './lib/format';
 import type { RegistryStateResponse, UserRole } from './types/domain';
 
@@ -29,7 +29,7 @@ type ShopkeeperTab = 'overview' | 'electronics' | 'batches' | 'notifications';
 type CustomerTab = 'gadgets' | 'notifications';
 
 function AppContent() {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, token, isAuthenticated, logout } = useAuth();
 
   // Route protection: If user is not authenticated, render login/register page as entry point
   if (!isAuthenticated || !user) {
@@ -53,13 +53,15 @@ function AppContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  // resetDemoData removed — the old Express-only endpoint no longer exists.
+  // A new backend reset will be added in a later stage.
 
   const loadState = async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await fetchRegistryState();
+      if (!token) throw new Error('Not authenticated');
+      const data = await fetchRegistryState(token);
       setState(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load registry data.');
@@ -70,17 +72,7 @@ function AppContent() {
 
   useEffect(() => {
     loadState();
-  }, []);
-
-  const handleResetDemo = async () => {
-    setResetting(true);
-    try {
-      const next = await resetDemoData();
-      setState(next);
-    } finally {
-      setResetting(false);
-    }
-  };
+  }, [token]);
 
   const unreadShopNotifications =
     state?.notifications.filter(
@@ -312,19 +304,8 @@ function AppContent() {
         </div>
       </div>
 
-      {/* Sidebar Footer: Sample reset & Logout button */}
+      {/* Sidebar Footer: Logout button */}
       <div className="p-4 border-t border-slate-800/80 space-y-3">
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.97 }}
-          onClick={handleResetDemo}
-          disabled={resetting}
-          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-xl hover:bg-slate-850 hover:text-white transition-colors"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          {resetting ? 'Resetting...' : 'Reset Sample Registry'}
-        </motion.button>
-
         {/* Secure Logout Action */}
         <motion.button
           type="button"
@@ -517,6 +498,13 @@ function AppContent() {
 }
 
 export default function App() {
+  // Requirement 4: Public page, no login, opened by scanning a unit QR ({PUBLIC_BASE_URL}/q/:id, /b/:id, /v/:id)
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+  const match = pathname.match(/^\/(q|b|v|scan)\/([^/?#]+)/i);
+  if (match) {
+    return <PublicScanPage pathType={match[1]} scanId={match[2]} />;
+  }
+
   return (
     <AuthProvider>
       <AppContent />

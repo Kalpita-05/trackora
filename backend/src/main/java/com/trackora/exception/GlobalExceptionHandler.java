@@ -64,10 +64,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGeneralException(Exception ex) {
+        System.err.println("[GLOBAL ERROR] Unhandled exception occurred: " + ex.getMessage());
+        ex.printStackTrace(System.err);
+
+        String message = ex.getMessage() != null && !ex.getMessage().isBlank()
+                ? ex.getMessage()
+                : "An unexpected error occurred (" + ex.getClass().getSimpleName() + "). Please check server logs.";
+
         ErrorResponse error = ErrorResponse.of(
             HttpStatus.INTERNAL_SERVER_ERROR.value(),
             "Internal Server Error",
-            "An unexpected error occurred. Please check server logs."
+            message
         );
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
     }

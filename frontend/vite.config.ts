@@ -34,11 +34,21 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Expose to local network so mobile devices on the same Wi-Fi can open the site
+      host: true,
+      port: 5173,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Forward /api/* to the Spring Boot backend in development.
+      proxy: {
+        '/api': {
+          target: process.env.VITE_API_URL || 'http://localhost:8080',
+          changeOrigin: true,
+        },
+      },
     },
   };
 });

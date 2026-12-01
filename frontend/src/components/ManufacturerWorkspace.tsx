@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Boxes, CheckCircle2, Cpu, Factory, Plus, QrCode, Search, ShieldCheck, X } from 'lucide-react';
+import QRCode from 'qrcode';
+import { Boxes, CheckCircle2, Cpu, Factory, Plus, Printer, QrCode, Search, ShieldCheck, X } from 'lucide-react';
 import { createDurableBatch, createElectronicGadget, generateAdditionalBatchUnitQrs } from '../lib/api';
 import { formatReadableDate, getExpiryStatusInfo } from '../lib/format';
 import type { DurableBatch, ElectronicProduct, RegistryStateResponse } from '../types/domain';
@@ -171,6 +172,71 @@ export function ManufacturerWorkspace({
     } finally {
       setAddingUnits(false);
     }
+  };
+
+  const handlePrintUnitLabels = async (batch: DurableBatch) => {
+    const units = batch.unitQrCodes || [];
+    if (!units.length) return;
+
+    // Pre-generate QR data URLs in memory using the bundled qrcode library
+    // to avoid external CDN scripts being blocked inside about:blank popups
+    const cardsHtml = await Promise.all(
+      units.map(async (u) => {
+        try {
+          const dataUrl = await QRCode.toDataURL(u.qrCode, { width: 140, margin: 1 });
+          return `
+            <div class="card">
+              <img src="${dataUrl}" alt="QR Unit ${u.unitIndex}" style="width: 120px; height: 120px; display: block; margin: 0 auto;" />
+              <div class="title">Unit #${u.unitIndex}</div>
+              <div class="meta">EXP: ${batch.expiryDate || 'N/A'}</div>
+              <div class="sub-meta">${u.qrCode}</div>
+            </div>
+          `;
+        } catch {
+          return `
+            <div class="card">
+              <div style="width: 120px; height: 120px; display: flex; align-items: center; justify-content: center; background: #f1f5f9; margin: 0 auto; font-size: 11px;">QR Failed</div>
+              <div class="title">Unit #${u.unitIndex}</div>
+              <div class="meta">EXP: ${batch.expiryDate || 'N/A'}</div>
+            </div>
+          `;
+        }
+      })
+    );
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+
+    const html = `<!DOCTYPE html>
+<html>
+  <head>
+    <title>QR Labels - Batch ${batch.batchNumber}</title>
+    <style>
+      body { font-family: system-ui, -apple-system, sans-serif; padding: 24px; color: #0f172a; margin: 0; }
+      h2 { margin: 0 0 4px; font-size: 18px; }
+      p.subtitle { margin: 0 0 20px; font-size: 12px; color: #64748b; font-family: monospace; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+      .card { border: 1px dashed #cbd5e1; padding: 12px; text-align: center; border-radius: 8px; break-inside: avoid; }
+      .title { font-weight: 600; font-size: 12px; margin-top: 6px; }
+      .meta { font-size: 10px; color: #64748b; font-family: monospace; margin-top: 2px; }
+      .sub-meta { font-size: 9px; color: #94a3b8; font-family: monospace; margin-top: 2px; word-break: break-all; }
+      @media print {
+        .no-print { display: none; }
+        body { padding: 10px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="no-print" style="margin-bottom: 20px; display: flex; gap: 10px;">
+      <button onclick="window.print()" style="padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; background: #0f172a; color: #fff; border: none; border-radius: 6px;">🖨️ Print Labels</button>
+    </div>
+    <h2>${batch.productName}</h2>
+    <p class="subtitle">Batch: ${batch.batchNumber} | Expiry: ${batch.expiryDate || 'N/A'} | Total Units: ${units.length}</p>
+    <div class="grid">${cardsHtml.join('')}</div>
+  </body>
+</html>`;
+    printWindow.document.write(html);
+    printWindow.document.close();
   };
 
   const kpis = [
@@ -975,16 +1041,29 @@ export function ManufacturerWorkspace({
                         Individual unit codes linked directly to batch {inspectBatch.batchNumber}
                       </p>
                     </div>
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.96 }}
-                      disabled={addingUnits}
-                      onClick={() => handleGenerateMoreUnitQrs(inspectBatch.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      {addingUnits ? 'Generating...' : 'Issue +2 Unit QRs'}
-                    </motion.button>
+                    <div className="flex items-center gap-2">
+                      {inspectBatch.unitQrCodes.length > 0 && (
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => handlePrintUnitLabels(inspectBatch)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Print Labels ({inspectBatch.unitQrCodes.length})
+                        </motion.button>
+                      )}
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        disabled={addingUnits}
+                        onClick={() => handleGenerateMoreUnitQrs(inspectBatch.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {addingUnits ? 'Generating...' : 'Issue +2 Unit QRs'}
+                      </motion.button>
+                    </div>
                   </div>
 
                   {inspectBatch.unitQrCodes.length === 0 ? (

@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -27,6 +28,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
  */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final CorsConfigurationSource corsConfigurationSource;
@@ -67,11 +69,14 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 // Public health check
                 .requestMatchers("/api/health", "/api/health/**").permitAll()
-                // Public authentication endpoints
+                // Public QR scan endpoints (Requirement 4: no login required)
+                .requestMatchers("/api/public/scan/**", "/q/**", "/b/**", "/v/**").permitAll()
+                // Public authentication endpoints (login, registration, shopkeeper OTP)
                 .requestMatchers(
                     "/api/auth/login",
                     "/api/auth/manufacturer/register",
-                    "/api/auth/shopkeeper/register"
+                    "/api/auth/shopkeeper/register",
+                    "/api/auth/shopkeeper/otp/**"
                 ).permitAll()
                 // All other endpoints require authentication
                 .anyRequest().authenticated()

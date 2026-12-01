@@ -3,6 +3,9 @@ package com.trackora.controller;
 import com.trackora.dto.AuthResponse;
 import com.trackora.dto.LoginRequest;
 import com.trackora.dto.ManufacturerRegisterRequest;
+import com.trackora.dto.OtpChallengeResponseDto;
+import com.trackora.dto.ShopkeeperOtpRequest;
+import com.trackora.dto.ShopkeeperOtpVerifyRequest;
 import com.trackora.dto.ShopkeeperRegisterRequest;
 import com.trackora.dto.UserProfileResponse;
 import com.trackora.service.AuthService;
@@ -56,6 +59,26 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = authService.login(request);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * POST /api/auth/shopkeeper/otp/request
+     * Public endpoint for shopkeeper to request an OTP challenge to log in.
+     */
+    @PostMapping("/shopkeeper/otp/request")
+    public ResponseEntity<OtpChallengeResponseDto> requestShopkeeperOtp(@Valid @RequestBody ShopkeeperOtpRequest request) {
+        OtpChallengeResponseDto response = authService.requestShopkeeperLoginOtp(request);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * POST /api/auth/shopkeeper/otp/verify
+     * Public endpoint for shopkeeper to verify login OTP and obtain authenticated JWT.
+     */
+    @PostMapping("/shopkeeper/otp/verify")
+    public ResponseEntity<AuthResponse> verifyShopkeeperOtp(@Valid @RequestBody ShopkeeperOtpVerifyRequest request) {
+        AuthResponse response = authService.verifyShopkeeperLoginOtp(request);
         return ResponseEntity.ok(response);
     }
 

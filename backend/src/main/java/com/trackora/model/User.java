@@ -46,6 +46,9 @@ public class User {
     // Verification status (only marked true after actual OTP verification)
     private boolean mobileVerified = false;
 
+    // Track read notification IDs for this user
+    private java.util.Set<String> readNotificationIds = new java.util.HashSet<>();
+
     @CreatedDate
     private Instant createdAt = Instant.now();
 
@@ -158,6 +161,17 @@ public class User {
 
     public void setMobileVerified(boolean mobileVerified) {
         this.mobileVerified = mobileVerified;
+    }
+
+    public java.util.Set<String> getReadNotificationIds() {
+        if (readNotificationIds == null) {
+            readNotificationIds = new java.util.HashSet<>();
+        }
+        return readNotificationIds;
+    }
+
+    public void setReadNotificationIds(java.util.Set<String> readNotificationIds) {
+        this.readNotificationIds = readNotificationIds != null ? readNotificationIds : new java.util.HashSet<>();
     }
 
     public Instant getCreatedAt() {

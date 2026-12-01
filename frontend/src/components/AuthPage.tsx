@@ -22,7 +22,13 @@ import { useAuth } from '../context/AuthContext';
 import type { AuthRole } from '../types/auth';
 
 export const AuthPage: React.FC = () => {
-  const { login, registerManufacturer, registerShopkeeper } = useAuth();
+  const {
+    login,
+    loginShopkeeperWithOtp,
+    requestShopkeeperLoginOtp,
+    registerManufacturer,
+    registerShopkeeper,
+  } = useAuth();
 
   const [activeRole, setActiveRole] = useState<AuthRole>('MANUFACTURER');
   const [isRegisterMode, setIsRegisterMode] = useState(false);
@@ -43,6 +49,17 @@ export const AuthPage: React.FC = () => {
   const [shopAddress, setShopAddress] = useState('');
   const [gstin, setGstin] = useState('');
 
+  // Shopkeeper OTP states
+  const [shopkeeperAuthMode, setShopkeeperAuthMode] = useState<'otp' | 'password'>('otp');
+  const [shopkeeperOtpChallenge, setShopkeeperOtpChallenge] = useState<{
+    challengeId: string;
+    maskedMobile: string;
+    expiresAt: string;
+    demoOtp?: string;
+  } | null>(null);
+  const [shopkeeperOtpCode, setShopkeeperOtpCode] = useState('');
+  const [shopkeeperLoginMobile, setShopkeeperLoginMobile] = useState('');
+
   // Customer UI state
   const [customerMobile, setCustomerMobile] = useState('');
 
@@ -50,12 +67,50 @@ export const AuthPage: React.FC = () => {
     setErrorMessage('');
     setPassword('');
     setConfirmPassword('');
+    setShopkeeperOtpChallenge(null);
+    setShopkeeperOtpCode('');
   };
 
   const handleRoleChange = (role: AuthRole) => {
     setActiveRole(role);
     setIsRegisterMode(false);
     resetFormState();
+  };
+
+  const handleRequestShopkeeperOtp = async () => {
+    if (!shopkeeperLoginMobile.trim()) {
+      setErrorMessage('Please enter your registered 10-digit mobile number.');
+      return;
+    }
+    setErrorMessage('');
+    setLoading(true);
+    try {
+      const res = await requestShopkeeperLoginOtp(shopkeeperLoginMobile.trim());
+      setShopkeeperOtpChallenge(res);
+      setShopkeeperOtpCode('');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to send OTP.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyShopkeeperOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shopkeeperOtpChallenge) return;
+    if (shopkeeperOtpCode.trim().length !== 6) {
+      setErrorMessage('Please enter the 6-digit OTP code.');
+      return;
+    }
+    setErrorMessage('');
+    setLoading(true);
+    try {
+      await loginShopkeeperWithOtp(shopkeeperOtpChallenge.challengeId, shopkeeperOtpCode.trim());
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'OTP verification failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -228,7 +283,22 @@ export const AuthPage: React.FC = () => {
               className="mb-5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5 leading-relaxed"
             >
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
-              <span>{errorMessage}</span>
+              <div className="flex-1">
+                <span>{errorMessage}</span>
+                {errorMessage.includes('register first') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRegisterMode(true);
+                      setMobileNumber(shopkeeperLoginMobile);
+                      resetFormState();
+                    }}
+                    className="block mt-1.5 font-medium underline text-emerald-300 hover:text-emerald-200"
+                  >
+                    Click here to register this mobile as a Shopkeeper →
+                  </button>
+                )}
+              </div>
             </motion.div>
           )}
 
@@ -276,8 +346,176 @@ export const AuthPage: React.FC = () => {
                 </span>
               </button>
             </div>
+          ) : activeRole === 'SHOPKEEPER' && !isRegisterMode && shopkeeperAuthMode === 'otp' ? (
+            /* SHOPKEEPER OTP AUTHENTICATION */
+            <div className="space-y-4">
+              <div className="flex items-center justify-between pb-1 border-b border-slate-800">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Shopkeeper Mobile OTP Sign In
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRegisterMode(true);
+                    resetFormState();
+                  }}
+                  className="text-xs font-medium text-emerald-400 hover:text-emerald-300 transition-colors"
+                >
+                  New here? Register
+                </button>
+              </div>
+
+              {!shopkeeperOtpChallenge ? (
+                <div className="space-y-3.5">
+                  <div className="p-3 bg-emerald-950/30 border border-emerald-800/40 rounded-xl text-emerald-300 text-xs">
+                    <p className="font-medium">Authorized Shopkeeper Access</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">
+                      Enter your registered shop mobile number to receive a one-time login OTP. Once signed in, you are authorized to scan products and batches without needing OTP for every batch.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-300">Registered Mobile Number *</label>
+                    <div className="relative">
+                      <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="tel"
+                        required
+                        placeholder="e.g. 9876543210 or +91 98765 43210"
+                        value={shopkeeperLoginMobile}
+                        onChange={(e) => setShopkeeperLoginMobile(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleRequestShopkeeperOtp}
+                    disabled={loading || !shopkeeperLoginMobile.trim()}
+                    className="w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 transition-all shadow-lg shadow-teal-950/60 flex items-center justify-center gap-2 mt-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Sending Login OTP...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Send Login OTP</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+
+                  <div className="text-center pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShopkeeperAuthMode('password')}
+                      className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
+                    >
+                      Or sign in with Email &amp; Password
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleVerifyShopkeeperOtp} className="space-y-4">
+                  <div className="p-3 bg-emerald-950/40 border border-emerald-800/60 rounded-xl text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-emerald-300 font-medium">OTP Sent to {shopkeeperOtpChallenge.maskedMobile}</span>
+                      <button
+                        type="button"
+                        onClick={handleRequestShopkeeperOtp}
+                        disabled={loading}
+                        className="text-xs text-emerald-400 hover:text-emerald-300 font-medium"
+                      >
+                        Resend
+                      </button>
+                    </div>
+
+                    {shopkeeperOtpChallenge.demoOtp ? (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-800/40">
+                        <span className="text-emerald-200 text-xs">Login OTP:</span>
+                        <button
+                          type="button"
+                          onClick={() => setShopkeeperOtpCode(shopkeeperOtpChallenge.demoOtp || '')}
+                          className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold hover:bg-emerald-500/30 text-xs border border-emerald-500/40"
+                          title="Click to auto-fill"
+                        >
+                          {shopkeeperOtpChallenge.demoOtp}
+                        </button>
+                        <span className="text-slate-400 text-[11px]">(Click code to auto-fill)</span>
+                      </div>
+                    ) : (
+                      <p className="text-slate-400 text-[11px]">
+                        Please enter the 6-digit code received on your registered phone.
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-500">
+                      💡 In development mode, the OTP is also logged in your backend terminal console.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-300">Enter 6-Digit OTP *</label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        autoFocus
+                        required
+                        placeholder="••••••"
+                        value={shopkeeperOtpCode}
+                        onChange={(e) => setShopkeeperOtpCode(e.target.value.replace(/\D/g, ''))}
+                        className="w-full pl-10 pr-4 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono tracking-widest text-center"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || shopkeeperOtpCode.length !== 6}
+                    className="w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 transition-all shadow-lg shadow-teal-950/60 flex items-center justify-center gap-2 mt-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Verifying &amp; Authorizing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Verify OTP &amp; Authorize Scanner</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShopkeeperOtpChallenge(null);
+                        setShopkeeperOtpCode('');
+                      }}
+                      className="text-slate-400 hover:text-slate-200"
+                    >
+                      Change Mobile Number
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShopkeeperAuthMode('password')}
+                      className="text-slate-400 hover:text-slate-200"
+                    >
+                      Sign In with Password
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           ) : (
-            /* MANUFACTURER & SHOPKEEPER FORM */
+            /* MANUFACTURER & SHOPKEEPER PASSWORD FORM */
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Form Mode Header (Sign in vs Register) */}
               <div className="flex items-center justify-between pb-1 border-b border-slate-800">
@@ -499,6 +737,21 @@ export const AuthPage: React.FC = () => {
                   </>
                 )}
               </button>
+
+              {activeRole === 'SHOPKEEPER' && !isRegisterMode && (
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShopkeeperAuthMode('otp');
+                      resetFormState();
+                    }}
+                    className="text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
+                  >
+                    Or sign in with Mobile OTP
+                  </button>
+                </div>
+              )}
             </form>
           )}
         </div>

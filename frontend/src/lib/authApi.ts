@@ -76,6 +76,32 @@ export async function registerShopkeeperApi(
   return handleAuthResponse<AuthResponse>(res);
 }
 
+export async function requestShopkeeperLoginOtpApi(mobile: string): Promise<{
+  challengeId: string;
+  maskedMobile: string;
+  expiresAt: string;
+  demoOtp?: string;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/shopkeeper/otp/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mobile: mobile.trim() }),
+  });
+  return handleAuthResponse(res);
+}
+
+export async function verifyShopkeeperLoginOtpApi(
+  challengeId: string,
+  otpCode: string,
+): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/shopkeeper/otp/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challengeId, otpCode: otpCode.trim() }),
+  });
+  return handleAuthResponse<AuthResponse>(res);
+}
+
 export async function getMeApi(token: string): Promise<AuthUser> {
   const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
     method: 'GET',

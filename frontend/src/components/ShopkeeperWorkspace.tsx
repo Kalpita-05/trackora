@@ -15,6 +15,8 @@ import {
   Store,
 } from 'lucide-react';
 import {
+  adjustBatchStock,
+  claimBatch,
   lookupQrPayload,
   updateBatchRemainingStock,
   verifyOtpBatch,
@@ -128,7 +130,8 @@ export function ShopkeeperWorkspace({
   const handleAdjustStock = async (batch: DurableBatch, nextQuantity: number) => {
     setStockBusyId(batch.id);
     try {
-      const res = await updateBatchRemainingStock(batch.id, nextQuantity);
+      const delta = nextQuantity - batch.remainingQuantity;
+      const res = await adjustBatchStock(batch.id, delta);
       onStateChange(res.state);
     } finally {
       setStockBusyId(null);
@@ -728,27 +731,67 @@ export function ShopkeeperWorkspace({
                       stock in the inventory table below.
                     </div>
                   ) : (
-                    <OtpVerificationStep
-                      mobile={normalizedShopMobile}
-                      purpose="batch_linking"
-                      targetId={lookupResult.durableBatch.id}
-                      consentLabel={`I (${shopkeeperName}) consent to linking batch ${lookupResult.durableBatch.batchNumber} (${lookupResult.durableBatch.productName}) to shopkeeper mobile ${normalizedShopMobile} for expiry alerts and stock monitoring.`}
-                      submitLabel="Verify OTP & Link Batch"
-                      onVerified={async (challengeId, otpCode) => {
-                        const res = await verifyOtpBatch({
-                          challengeId,
-                          otpCode,
-                          batchId: lookupResult.durableBatch!.id,
-                          shopkeeperMobile: normalizedShopMobile,
-                          shopkeeperName,
-                        });
-                        onStateChange(res.state);
-                        setLookupResult(null);
-                        setBatchSuccessMsg(
-                          `Batch ${res.batch.batchNumber} verified and added to ${res.batch.shopkeeperName} inventory.`,
-                        );
-                      }}
-                    />
+                    <div className="space-y-4">
+                      <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl space-y-3">
+                        <div className="text-sm text-teal-950 font-semibold flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-teal-700" />
+                          <span>One-Tap Batch Claim (Instant &amp; Atomic)</span>
+                        </div>
+                        <p className="text-xs text-teal-800 leading-relaxed">
+                          I ({shopkeeperName}) consent to linking batch {lookupResult.durableBatch.batchNumber} ({lookupResult.durableBatch.productName}) to shopkeeper mobile {normalizedShopMobile} for expiry alerts and stock monitoring.
+                        </p>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.97 }}
+                          onClick={async () => {
+                            try {
+                              const res = await claimBatch(lookupResult.durableBatch!.id, {
+                                consentAccepted: true,
+                                consentText: `Shopkeeper ${shopkeeperName} (${normalizedShopMobile}) claimed batch ${lookupResult.durableBatch!.batchNumber}.`,
+                              });
+                              onStateChange(res.state);
+                              setLookupResult(null);
+                              setBatchSuccessMsg(
+                                `Batch ${res.batch.batchNumber} claimed atomically and added to ${res.batch.shopkeeperName} inventory.`
+                              );
+                            } catch (err) {
+                              setScanError(err instanceof Error ? err.message : 'Failed to claim batch.');
+                            }
+                          }}
+                          className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors"
+                        >
+                          Confirm &amp; Claim Batch
+                        </motion.button>
+                      </div>
+
+                      <div className="relative flex py-1 items-center">
+                        <div className="flex-grow border-t border-slate-200" />
+                        <span className="flex-shrink mx-3 text-slate-400 text-[11px] uppercase tracking-wider">Or verify via OTP challenge</span>
+                        <div className="flex-grow border-t border-slate-200" />
+                      </div>
+
+                      <OtpVerificationStep
+                        mobile={normalizedShopMobile}
+                        purpose="batch_linking"
+                        targetId={lookupResult.durableBatch.id}
+                        consentLabel={`I (${shopkeeperName}) consent to linking batch ${lookupResult.durableBatch.batchNumber} (${lookupResult.durableBatch.productName}) to shopkeeper mobile ${normalizedShopMobile} for expiry alerts and stock monitoring.`}
+                        submitLabel="Verify OTP & Link Batch"
+                        onVerified={async (challengeId, otpCode) => {
+                          const res = await verifyOtpBatch({
+                            challengeId,
+                            otpCode,
+                            batchId: lookupResult.durableBatch!.id,
+                            shopkeeperMobile: normalizedShopMobile,
+                            shopkeeperName,
+                          });
+                          onStateChange(res.state);
+                          setLookupResult(null);
+                          setBatchSuccessMsg(
+                            `Batch ${res.batch.batchNumber} verified and added to ${res.batch.shopkeeperName} inventory.`,
+                          );
+                        }}
+                      />
+                    </div>
                   )}
                 </motion.div>
               )}

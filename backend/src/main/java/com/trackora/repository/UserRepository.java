@@ -2,8 +2,10 @@ package com.trackora.repository;
 
 import com.trackora.model.User;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -16,7 +18,10 @@ public interface UserRepository extends MongoRepository<User, String> {
 
     boolean existsByEmailIgnoreCase(String email);
 
-    Optional<User> findByMobileNumber(String mobileNumber);
+    List<User> findByMobileNumber(String mobileNumber);
 
     boolean existsByMobileNumber(String mobileNumber);
+
+    @Query("{ 'mobileNumber': { '$regex': ?0 } }")
+    List<User> findByMobileNumberRegex(String digitsRegex);
 }
