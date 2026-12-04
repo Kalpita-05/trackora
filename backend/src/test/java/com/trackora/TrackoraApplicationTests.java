@@ -29,6 +29,6 @@ class TrackoraApplicationTests {
         Document pingResult = mongoTemplate.getDb().runCommand(new Document("ping", 1));
         System.out.println(">>> [TRACKORA DB CHECK] Ping Execution Result: " + pingResult.toJson());
         
-        assertThat(pingResult.getDouble("ok")).isEqualTo(1.0);
+	assertThat(pingResult.get("ok", Number.class).doubleValue()).isEqualTo(1.0);
     }
 }

@@ -181,7 +181,9 @@ public class RegistryStateService {
                     }
 
                     // Shopkeeper notification
-                    if (currentUser.getRole() == Role.SHOPKEEPER && unit.getShopkeeperMobile() != null) {
+                    if (currentUser.getRole() == Role.SHOPKEEPER
+                            && currentUser.getId().equals(unit.getShopkeeperId())
+                            && unit.getShopkeeperMobile() != null) {
                         String notifId = "notif-shop-elc-" + unit.getId();
                         list.add(new AppNotificationDto(
                                 notifId,

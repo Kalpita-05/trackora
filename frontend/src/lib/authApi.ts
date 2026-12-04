@@ -102,6 +102,24 @@ export async function verifyShopkeeperLoginOtpApi(
   return handleAuthResponse<AuthResponse>(res);
 }
 
+export async function requestCustomerLoginOtpApi(mobile: string): ReturnType<typeof requestShopkeeperLoginOtpApi> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/customer/otp/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mobile: mobile.trim() }),
+  });
+  return handleAuthResponse(res);
+}
+
+export async function verifyCustomerLoginOtpApi(challengeId: string, otpCode: string): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/customer/otp/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challengeId, otpCode }),
+  });
+  return handleAuthResponse<AuthResponse>(res);
+}
+
 export async function getMeApi(token: string): Promise<AuthUser> {
   const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
     method: 'GET',

@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, Printer, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { formatReadableDate, getExpiryStatusInfo } from '../lib/format';
 import type { ElectronicProduct } from '../types/domain';
@@ -12,7 +13,7 @@ interface DigitalWarrantyCardModalProps {
 export function DigitalWarrantyCardModal({ product, onClose }: DigitalWarrantyCardModalProps) {
   const expiryInfo = getExpiryStatusInfo(product?.warrantyExpiryDate);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {product && (
         <motion.div
@@ -20,7 +21,7 @@ export function DigitalWarrantyCardModal({ product, onClose }: DigitalWarrantyCa
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="warranty-card-overlay fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="warranty-card-title"
@@ -177,6 +178,7 @@ export function DigitalWarrantyCardModal({ product, onClose }: DigitalWarrantyCa
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

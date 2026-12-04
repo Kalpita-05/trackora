@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, type ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type {
-  AuthRole,
+  AuthResponse,
   AuthUser,
   LoginPayload,
   ManufacturerRegisterPayload,
@@ -12,12 +12,16 @@ import {
   registerShopkeeperApi,
   requestShopkeeperLoginOtpApi,
   verifyShopkeeperLoginOtpApi,
+  getMeApi,
+  verifyCustomerLoginOtpApi,
 } from '../lib/authApi';
 
 interface AuthContextType {
   user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
+  restoringSession: boolean;
+  loginCustomerWithOtp: (challengeId: string, otpCode: string) => Promise<void>;
   login: (payload: LoginPayload) => Promise<void>;
   loginShopkeeperWithOtp: (challengeId: string, otpCode: string) => Promise<void>;
   requestShopkeeperLoginOtp: (mobile: string) => Promise<{
@@ -34,29 +38,70 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 let globalToken: string | null = null;
+const persistentSessions = [
+  { role: 'CUSTOMER', key: 'trackora.customerToken' },
+  { role: 'SHOPKEEPER', key: 'trackora.shopkeeperToken' },
+] as const;
+
+function readSavedSession() {
+  for (const session of persistentSessions) {
+    const token = sessionStorage.getItem(session.key);
+    if (token) return { ...session, token };
+  }
+  return null;
+}
 
 export function getGlobalToken(): string | null {
   return globalToken;
 }
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // Store authentication token strictly in-memory (short-lived, non-persistent)
-  // Refreshing the browser will securely require re-authentication as requested.
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [restoringSession, setRestoringSession] = useState(() => !!readSavedSession());
 
-  const login = async (payload: LoginPayload) => {
-    const res = await loginApi(payload);
+  useEffect(() => {
+    const savedSession = readSavedSession();
+    if (!savedSession) return;
+    const { token: savedToken, key, role } = savedSession;
+    let active = true;
+    getMeApi(savedToken).then((profile) => {
+      if (!active) return;
+      if (profile.role !== role) {
+        sessionStorage.removeItem(key);
+        return;
+      }
+      globalToken = savedToken;
+      setToken(savedToken);
+      setUser(profile);
+    }).catch(() => {
+      if (active) sessionStorage.removeItem(key);
+    }).finally(() => {
+      if (active) setRestoringSession(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const startSession = (res: AuthResponse) => {
+    const session = persistentSessions.find(({ role }) => role === res.user.role);
+    if (session) sessionStorage.setItem(session.key, res.token);
     globalToken = res.token;
     setToken(res.token);
     setUser(res.user);
   };
 
+  const loginCustomerWithOtp = async (challengeId: string, otpCode: string) => {
+    const res = await verifyCustomerLoginOtpApi(challengeId, otpCode);
+    if (res.user.role !== 'CUSTOMER') throw new Error('Customer sign-in failed.');
+    startSession(res);
+  };
+
+  const login = async (payload: LoginPayload) => {
+    startSession(await loginApi(payload));
+  };
+
   const loginShopkeeperWithOtp = async (challengeId: string, otpCode: string) => {
-    const res = await verifyShopkeeperLoginOtpApi(challengeId, otpCode);
-    globalToken = res.token;
-    setToken(res.token);
-    setUser(res.user);
+    startSession(await verifyShopkeeperLoginOtpApi(challengeId, otpCode));
   };
 
   const requestShopkeeperLoginOtp = async (mobile: string) => {
@@ -71,13 +116,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const registerShopkeeper = async (payload: ShopkeeperRegisterPayload) => {
-    const res = await registerShopkeeperApi(payload);
-    globalToken = res.token;
-    setToken(res.token);
-    setUser(res.user);
+    startSession(await registerShopkeeperApi(payload));
   };
 
   const logout = () => {
+    const session = persistentSessions.find(({ role }) => role === user?.role);
+    if (session) sessionStorage.removeItem(session.key);
     globalToken = null;
     setToken(null);
     setUser(null);
@@ -89,6 +133,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         user,
         token,
         isAuthenticated: !!token && !!user,
+        restoringSession,
+        loginCustomerWithOtp,
         login,
         loginShopkeeperWithOtp,
         requestShopkeeperLoginOtp,

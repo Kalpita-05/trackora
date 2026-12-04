@@ -29,12 +29,17 @@ type ShopkeeperTab = 'overview' | 'electronics' | 'batches' | 'notifications';
 type CustomerTab = 'gadgets' | 'notifications';
 
 function AppContent() {
-  const { user, token, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, restoringSession } = useAuth();
 
-  // Route protection: If user is not authenticated, render login/register page as entry point
+  if (restoringSession) return <p role="status">Restoring your session…</p>;
   if (!isAuthenticated || !user) {
     return <AuthPage />;
   }
+  return <AuthenticatedWorkspace user={user} />;
+}
+
+function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user']> }) {
+  const { token, logout } = useAuth();
 
   // Derive role strictly from authenticated database account (never trust client/mock role switching)
   const role: UserRole = user.role.toLowerCase() as UserRole;
@@ -43,11 +48,10 @@ function AppContent() {
   const [shopTab, setShopTab] = useState<ShopkeeperTab>('overview');
   const [custTab, setCustTab] = useState<CustomerTab>('gadgets');
 
-  // Seed shopkeeper & customer contact details from authenticated user profile
+  // Seed shopkeeper contact details from the authenticated user profile
   const [shopkeeperMobile, setShopkeeperMobile] = useState(user.mobileNumber || '+91 98201 44110');
   const [shopkeeperName, setShopkeeperName] = useState(user.shopName || user.name || 'Metro Digital Appliances');
-  const [customerMobile, setCustomerMobile] = useState(user.mobileNumber || '+91 98765 43210');
-  const [customerName, setCustomerName] = useState(user.name || 'Aarav Kulkarni');
+  const customerMobile = user.mobileNumber || '';
 
   const [state, setState] = useState<RegistryStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,7 +66,8 @@ function AppContent() {
     try {
       if (!token) throw new Error('Not authenticated');
       const data = await fetchRegistryState(token);
-      setState(data);
+      // Keep a newer snapshot returned by a mutation such as marking an alert read.
+      setState((current) => current === state ? data : current);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load registry data.');
     } finally {
@@ -73,6 +78,16 @@ function AppContent() {
   useEffect(() => {
     loadState();
   }, [token]);
+
+  const openShopTab = (tab: ShopkeeperTab) => {
+    setShopTab(tab);
+    if (tab === 'notifications' && !loading) void loadState();
+  };
+
+  const openCustomerTab = (tab: CustomerTab) => {
+    setCustTab(tab);
+    if (tab === 'notifications' && !loading) void loadState();
+  };
 
   const unreadShopNotifications =
     state?.notifications.filter(
@@ -231,7 +246,7 @@ function AppContent() {
                     key={navItem.id}
                     type="button"
                     onClick={() => {
-                      setShopTab(navItem.id);
+                      openShopTab(navItem.id);
                       setMobileMenuOpen(false);
                     }}
                     className={`relative w-full flex items-center justify-between gap-2 px-3 py-2 text-sm rounded-xl transition-colors whitespace-nowrap ${
@@ -273,7 +288,7 @@ function AppContent() {
                     key={navItem.id}
                     type="button"
                     onClick={() => {
-                      setCustTab(navItem.id);
+                      openCustomerTab(navItem.id);
                       setMobileMenuOpen(false);
                     }}
                     className={`relative w-full flex items-center justify-between gap-2 px-3 py-2 text-sm rounded-xl transition-colors whitespace-nowrap ${
@@ -382,7 +397,7 @@ function AppContent() {
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => setShopTab('notifications')}
+                  onClick={() => openShopTab('notifications')}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Bell className="w-3.5 h-3.5 text-teal-600" />
@@ -393,7 +408,7 @@ function AppContent() {
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => setCustTab('notifications')}
+                  onClick={() => openCustomerTab('notifications')}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Bell className="w-3.5 h-3.5 text-indigo-600" />
@@ -453,7 +468,7 @@ function AppContent() {
                     >
                       <ShopkeeperWorkspace
                         activeTab={shopTab}
-                        onTabChange={setShopTab}
+                        onTabChange={openShopTab}
                         state={state}
                         onStateChange={setState}
                         shopkeeperMobile={shopkeeperMobile}
@@ -475,15 +490,11 @@ function AppContent() {
                     >
                       <CustomerWorkspace
                         activeTab={custTab}
-                        onTabChange={setCustTab}
+                        onTabChange={openCustomerTab}
                         state={state}
                         onStateChange={setState}
                         customerMobile={customerMobile}
-                        customerName={customerName}
-                        onChangeCustomer={(mobile, name) => {
-                          setCustomerMobile(mobile);
-                          setCustomerName(name);
-                        }}
+                        customerName={user.name || 'Customer'}
                       />
                     </motion.div>
                   )}

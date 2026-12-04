@@ -14,7 +14,6 @@ interface CustomerWorkspaceProps {
   onStateChange: (next: RegistryStateResponse) => void;
   customerMobile: string;
   customerName: string;
-  onChangeCustomer: (mobile: string, name: string) => void;
 }
 
 export function CustomerWorkspace({
@@ -24,7 +23,6 @@ export function CustomerWorkspace({
   onStateChange,
   customerMobile,
   customerName,
-  onChangeCustomer,
 }: CustomerWorkspaceProps) {
   const [selectedCard, setSelectedCard] = useState<ElectronicProduct | null>(null);
 
@@ -46,28 +44,6 @@ export function CustomerWorkspace({
           <span aria-hidden="true">·</span>{' '}
           <span className="font-semibold text-slate-900">{customerName}</span>{' '}
           <span className="font-mono text-slate-800">{normalizedCustMobile}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <label htmlFor="customer-profile-select" className="text-xs text-slate-500 whitespace-nowrap">
-            Switch Customer:
-          </label>
-          <select
-            id="customer-profile-select"
-            value={normalizedCustMobile}
-            onChange={(e) => {
-              const found = state.knownCustomers.find((c) => c.mobile === e.target.value);
-              if (found) {
-                onChangeCustomer(found.mobile, found.name);
-              }
-            }}
-            className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600"
-          >
-            {state.knownCustomers.map((c) => (
-              <option key={c.mobile} value={c.mobile}>
-                {c.name} ({c.mobile})
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 

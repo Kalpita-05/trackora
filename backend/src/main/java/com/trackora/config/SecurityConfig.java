@@ -76,8 +76,12 @@ public class SecurityConfig {
                     "/api/auth/login",
                     "/api/auth/manufacturer/register",
                     "/api/auth/shopkeeper/register",
-                    "/api/auth/shopkeeper/otp/**"
+                    "/api/auth/shopkeeper/otp/**",
+                    "/api/auth/customer/otp/request",
+                    "/api/auth/customer/otp/verify"
                 ).permitAll()
+                // The staff QR lookup can return full electronic sale details.
+                .requestMatchers(HttpMethod.POST, "/api/qr/lookup").hasAnyRole("MANUFACTURER", "SHOPKEEPER")
                 // All other endpoints require authentication
                 .anyRequest().authenticated()
             )

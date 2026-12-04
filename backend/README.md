@@ -164,6 +164,10 @@ Trackora Backend connects to MongoDB Atlas using the `MONGO_URI` environment var
 
 ## Verification
 
+### Customer sign-in in local development
+
+Use a test electronic sale registered by a Shopkeeper and sign in with the mobile number on that sale. Start the backend from `backend` with the explicit Spring `development` profile to enable the simulated Customer login code. In PowerShell, set `$env:DEMO_OTP_ENABLED = 'true'` and run `./mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=development'`. Keep this profile on your local test backend, since the sign-in form displays the simulated code.
+
 Once running, the backend will be active at `http://localhost:8080`.
 
 ### 1. Test Health Endpoint (Public)

@@ -19,11 +19,13 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { requestCustomerLoginOtpApi } from '../lib/authApi';
 import type { AuthRole } from '../types/auth';
 
 export const AuthPage: React.FC = () => {
   const {
     login,
+    loginCustomerWithOtp,
     loginShopkeeperWithOtp,
     requestShopkeeperLoginOtp,
     registerManufacturer,
@@ -62,6 +64,25 @@ export const AuthPage: React.FC = () => {
 
   // Customer UI state
   const [customerMobile, setCustomerMobile] = useState('');
+  const [customerChallenge, setCustomerChallenge] = useState<Awaited<ReturnType<typeof requestCustomerLoginOtpApi>> | null>(null);
+  const [customerCode, setCustomerCode] = useState('');
+
+  const handleCustomerSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setErrorMessage('');
+    setLoading(true);
+    try {
+      if (customerChallenge) {
+        await loginCustomerWithOtp(customerChallenge.challengeId, customerCode);
+      } else {
+        setCustomerChallenge(await requestCustomerLoginOtpApi(customerMobile));
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Customer sign-in failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const resetFormState = () => {
     setErrorMessage('');
@@ -69,9 +90,12 @@ export const AuthPage: React.FC = () => {
     setConfirmPassword('');
     setShopkeeperOtpChallenge(null);
     setShopkeeperOtpCode('');
+    setCustomerChallenge(null);
+    setCustomerCode('');
   };
 
   const handleRoleChange = (role: AuthRole) => {
+    if (activeRole === 'CUSTOMER' && loading) return;
     setActiveRole(role);
     setIsRegisterMode(false);
     resetFormState();
@@ -304,48 +328,62 @@ export const AuthPage: React.FC = () => {
 
           {/* CUSTOMER TAB CONTENT */}
           {activeRole === 'CUSTOMER' ? (
-            <div className="space-y-5">
-              <div className="p-4 rounded-xl bg-indigo-950/40 border border-indigo-800/40 text-slate-300 text-xs leading-relaxed space-y-2">
-                <div className="flex items-center gap-2 text-indigo-300 font-semibold text-xs">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Verified Purchase Access</span>
-                </div>
-                <p>
-                  Customer access to Trackora digital warranties is created during verified product
-                  purchase.
-                </p>
-                <p className="text-slate-400 text-[11px]">
-                  When an authorized shopkeeper registers an electronic gadget or durable batch for you,
-                  an instant OTP verification challenge is sent to your mobile. Independent customer
-                  sign-up is disabled to prevent counterfeit warranty registrations.
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Registered Mobile Number</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <form onSubmit={handleCustomerSubmit} className="space-y-4">
+              {customerChallenge ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-300">Verify the mobile number ending in {customerChallenge.maskedMobile.slice(-4)}.</p>
+                  {customerChallenge.demoOtp && (
+                    <p className="text-xs text-indigo-300">Development code <strong>{customerChallenge.demoOtp}</strong></p>
+                  )}
+                  <label htmlFor="customer-code" className="block text-xs font-medium text-slate-300">
+                    Six-digit login code
+                  </label>
                   <input
+                    id="customer-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={customerCode}
+                    onChange={(event) => setCustomerCode(event.target.value.replace(/\D/g, ''))}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-2.5 text-sm text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setCustomerChallenge(null);
+                      setCustomerCode('');
+                      setErrorMessage('');
+                    }}
+                    className="text-xs font-medium text-indigo-300 underline"
+                  >
+                    Change number or request a new code
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <label htmlFor="customer-mobile" className="block text-xs font-medium text-slate-300">
+                    Mobile number used for your electronic purchase
+                  </label>
+                  <input
+                    id="customer-mobile"
                     type="tel"
+                    autoComplete="tel"
                     placeholder="+91 98765 43210"
                     value={customerMobile}
-                    onChange={(e) => setCustomerMobile(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-950/70 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder:text-slate-600 focus:outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all"
+                    onChange={(event) => setCustomerMobile(event.target.value)}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-2.5 text-sm text-slate-100"
                   />
                 </div>
-              </div>
-
+              )}
               <button
-                type="button"
-                disabled
-                className="w-full py-2.5 px-4 bg-slate-800/80 border border-slate-700/60 rounded-xl text-xs font-semibold text-slate-400 cursor-not-allowed flex items-center justify-center gap-2 shadow-xs"
+                type="submit"
+                disabled={loading || (customerChallenge ? customerCode.length !== 6 : !customerMobile.trim())}
+                className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
               >
-                <span>Send Verification OTP</span>
-                <span className="text-[10px] uppercase tracking-wider bg-slate-900 px-2 py-0.5 rounded-md border border-slate-700 text-slate-400">
-                  Coming Soon
-                </span>
+                {loading ? 'Please wait…' : customerChallenge ? 'Verify and sign in' : 'Request login code'}
               </button>
-            </div>
+            </form>
           ) : activeRole === 'SHOPKEEPER' && !isRegisterMode && shopkeeperAuthMode === 'otp' ? (
             /* SHOPKEEPER OTP AUTHENTICATION */
             <div className="space-y-4">
