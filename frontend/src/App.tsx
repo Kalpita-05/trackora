@@ -1,3 +1,10 @@
+import {
+  parseShopkeeperCategory,
+  shopkeeperAlerts,
+  shopkeeperCategories,
+  shopkeeperPath,
+  type ShopkeeperTab,
+} from './lib/shopkeeperCategory';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
@@ -25,32 +32,53 @@ import { normalizeMobileDisplay } from './lib/format';
 import type { RegistryStateResponse, UserRole } from './types/domain';
 
 type ManufacturerTab = 'overview' | 'electronics' | 'batches';
-type ShopkeeperTab = 'overview' | 'electronics' | 'batches' | 'notifications';
 type CustomerTab = 'gadgets' | 'notifications';
 
 function AppContent() {
-  const { user, isAuthenticated, restoringSession } = useAuth();
+  const { user, isAuthenticated, restoringSession, shopkeeperCategory } = useAuth();
 
   if (restoringSession) return <p role="status">Restoring your session…</p>;
   if (!isAuthenticated || !user) {
-    return <AuthPage />;
+    const [, , category, page] = window.location.pathname.split('/');
+    return <AuthPage category={page === 'login' && window.location.pathname.startsWith('/shopkeeper/') ? parseShopkeeperCategory(category) : null} />;
   }
+  if (user.role === 'SHOPKEEPER' && !shopkeeperCategory) return <AuthPage />;
   return <AuthenticatedWorkspace user={user} />;
 }
 
 function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user']> }) {
-  const { token, logout } = useAuth();
+  const { token, logout, shopkeeperCategory } = useAuth();
 
   // Derive role strictly from authenticated database account (never trust client/mock role switching)
   const role: UserRole = user.role.toLowerCase() as UserRole;
 
   const [mfgTab, setMfgTab] = useState<ManufacturerTab>('overview');
-  const [shopTab, setShopTab] = useState<ShopkeeperTab>('overview');
+  const shopCategory = shopkeeperCategory ? shopkeeperCategories[shopkeeperCategory] : null;
+  const readShopTab = (): ShopkeeperTab => {
+    if (role !== 'shopkeeper' || !shopkeeperCategory || !shopCategory) return 'overview';
+    const path = window.location.pathname;
+    if (path === shopkeeperPath(shopkeeperCategory, shopCategory.productTab)) return shopCategory.productTab;
+    if (path === shopkeeperPath(shopkeeperCategory, 'notifications')) return 'notifications';
+    return 'overview';
+  };
+  const [shopTab, setShopTab] = useState<ShopkeeperTab>(readShopTab);
+
+  useEffect(() => {
+    if (role !== 'shopkeeper' || !shopkeeperCategory) return;
+    const syncShopRoute = () => {
+      const tab = readShopTab();
+      const path = shopkeeperPath(shopkeeperCategory, tab);
+      if (window.location.pathname !== path) window.history.replaceState(null, '', path);
+      setShopTab(tab);
+    };
+    syncShopRoute();
+    window.addEventListener('popstate', syncShopRoute);
+    return () => window.removeEventListener('popstate', syncShopRoute);
+  }, [role, shopkeeperCategory]);
   const [custTab, setCustTab] = useState<CustomerTab>('gadgets');
 
-  // Seed shopkeeper contact details from the authenticated user profile
-  const [shopkeeperMobile, setShopkeeperMobile] = useState(user.mobileNumber || '+91 98201 44110');
-  const [shopkeeperName, setShopkeeperName] = useState(user.shopName || user.name || 'Metro Digital Appliances');
+  const shopkeeperMobile = user.mobileNumber || '';
+  const shopkeeperName = user.shopName || user.name;
   const customerMobile = user.mobileNumber || '';
 
   const [state, setState] = useState<RegistryStateResponse | null>(null);
@@ -80,6 +108,9 @@ function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof 
   }, [token]);
 
   const openShopTab = (tab: ShopkeeperTab) => {
+    if (!shopkeeperCategory || (tab !== 'overview' && tab !== 'notifications' && tab !== shopCategory?.productTab)) return;
+    const path = shopkeeperPath(shopkeeperCategory, tab);
+    if (window.location.pathname !== path) window.history.pushState(null, '', path);
     setShopTab(tab);
     if (tab === 'notifications' && !loading) void loadState();
   };
@@ -89,13 +120,8 @@ function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof 
     if (tab === 'notifications' && !loading) void loadState();
   };
 
-  const unreadShopNotifications =
-    state?.notifications.filter(
-      (n) =>
-        !n.read &&
-        n.recipientRole === 'shopkeeper' &&
-        normalizeMobileDisplay(n.recipientMobile) === normalizeMobileDisplay(shopkeeperMobile),
-    ).length ?? 0;
+  const activeShopAlerts = shopkeeperCategory ? shopkeeperAlerts(state?.notifications ?? [], shopkeeperMobile, shopkeeperCategory) : [];
+  const unreadShopNotifications = activeShopAlerts.filter((alert) => !alert.read).length;
 
   const unreadCustomerNotifications =
     state?.notifications.filter(
@@ -116,12 +142,12 @@ function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof 
     }
     if (role === 'shopkeeper') {
       const map: Record<ShopkeeperTab, string> = {
-        overview: 'Inventory & Overview',
-        electronics: 'Electronic Warranty Desk',
+        overview: `${shopCategory?.label} Overview`,
+        electronics: 'Electronic Warranties',
         batches: 'Durable Batch Stock',
         notifications: 'Alerts & Reminders',
       };
-      return { section: 'Shopkeeper', page: map[shopTab] };
+      return { section: shopCategory?.label ?? 'Shopkeeper', page: map[shopTab] };
     }
     const map: Record<CustomerTab, string> = {
       gadgets: 'My Registered Gadgets',
@@ -238,7 +264,7 @@ function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof 
                   icon: Bell,
                   count: unreadShopNotifications,
                 },
-              ].map((navItem) => {
+              ].filter(({ id }) => id === 'overview' || id === 'notifications' || id === shopCategory?.productTab).map((navItem) => {
                 const Icon = navItem.icon;
                 const active = shopTab === navItem.id;
                 return (
@@ -458,7 +484,7 @@ function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof 
                       />
                     </motion.div>
                   )}
-                  {role === 'shopkeeper' && (
+                  {role === 'shopkeeper' && shopkeeperCategory && (
                     <motion.div
                       key="role-shopkeeper"
                       initial={{ opacity: 0, y: 10 }}
@@ -473,10 +499,8 @@ function AuthenticatedWorkspace({ user }: { user: NonNullable<ReturnType<typeof 
                         onStateChange={setState}
                         shopkeeperMobile={shopkeeperMobile}
                         shopkeeperName={shopkeeperName}
-                        onChangeShopkeeper={(mobile, name) => {
-                          setShopkeeperMobile(mobile);
-                          setShopkeeperName(name);
-                        }}
+                        category={shopkeeperCategory}
+                        shopNotifications={activeShopAlerts}
                       />
                     </motion.div>
                   )}

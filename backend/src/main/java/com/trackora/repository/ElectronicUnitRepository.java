@@ -20,5 +20,5 @@ public interface ElectronicUnitRepository extends MongoRepository<ElectronicUnit
 
     Optional<ElectronicUnit> findByQrCode(String qrCode);
 
-    Optional<ElectronicUnit> findBySerialNumber(String serialNumber);
+    List<ElectronicUnit> findBySerialNumber(String serialNumber);
 }

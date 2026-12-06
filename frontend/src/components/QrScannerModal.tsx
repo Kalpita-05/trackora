@@ -22,6 +22,7 @@ export function QrScannerModal({
   onScan,
   title,
   description,
+  allowedScope,
 }: QrScannerModalProps) {
   // Requirement 5: "Remove the 'Issued QR Codes' directory tab that lists every QR."
   const [mode, setMode] = useState<'camera' | 'manual'>('camera');
@@ -292,7 +293,7 @@ export function QrScannerModal({
                       type="text"
                       value={manualInput}
                       onChange={(e) => setManualInput(e.target.value)}
-                      placeholder="e.g. http://localhost:5173/q/k9X2mQp7L1vR4z or k9X2mQp7L1vR4z"
+                      placeholder={allowedScope === 'durable_only' ? 'Enter a batch or linked-unit QR URL or ID' : 'Enter a QR URL or ID'}
                       className="flex-1 px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
                     />
                     <motion.button

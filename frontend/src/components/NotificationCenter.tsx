@@ -1,3 +1,4 @@
+import type { ShopkeeperCategory } from '../lib/shopkeeperCategory';
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertTriangle, Bell, Check, CheckCheck, ExternalLink } from 'lucide-react';
@@ -6,6 +7,7 @@ import type { AppNotification, ElectronicProduct, RegistryStateResponse } from '
 
 interface NotificationCenterProps {
   role: 'shopkeeper' | 'customer';
+  shopkeeperCategory?: ShopkeeperCategory;
   notifications: AppNotification[];
   state: RegistryStateResponse;
   onStateChange: (next: RegistryStateResponse) => void;
@@ -15,17 +17,17 @@ interface NotificationCenterProps {
 
 export function NotificationCenter({
   role,
+  shopkeeperCategory,
   notifications,
   state,
   onStateChange,
   onInspectElectronic,
   onInspectBatch,
 }: NotificationCenterProps) {
-  const [filter, setFilter] = useState<'all' | 'warranty' | 'batch_expiry' | 'low_stock'>('all');
+  const [filter, setFilter] = useState<'all' | 'batch_expiry' | 'low_stock'>('all');
   const [busy, setBusy] = useState(false);
 
   const filtered = notifications.filter((n) => {
-    if (filter === 'warranty') return n.category === 'electronic';
     if (filter === 'batch_expiry') return n.type === 'batch_expiring' || n.type === 'batch_expired';
     if (filter === 'low_stock') return n.type === 'low_stock' || n.type === 'out_of_stock';
     return true;
@@ -68,11 +70,13 @@ export function NotificationCenter({
       <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            {role === 'shopkeeper' ? 'Shopkeeper Alerts & Reminders' : 'Customer Warranty Expiry Alerts'}
+            {role === 'shopkeeper' ? (shopkeeperCategory === 'durable' ? 'Durable Products Alerts & Reminders' : 'Electronics Alerts & Reminders') : 'Customer Warranty Expiry Alerts'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {role === 'shopkeeper'
-              ? 'Automated tracking for customer warranties, durable batch expiry dates, and low-stock thresholds'
+              ? shopkeeperCategory === 'durable'
+                ? 'Batch expiry and stock alerts for your shop'
+                : 'Customer warranty expiry alerts for your shop'
               : 'Upcoming warranty expiry notifications for your registered electronic gadgets'}
           </p>
         </div>
@@ -102,35 +106,30 @@ export function NotificationCenter({
             >
               All Alerts ({notifications.length})
             </button>
-            <button
-              type="button"
-              onClick={() => setFilter('warranty')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                filter === 'warranty' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Electronic Warranties
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter('batch_expiry')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                filter === 'batch_expiry'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Batch Expiry
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter('low_stock')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                filter === 'low_stock' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Low-Stock Alerts
-            </button>
+            {shopkeeperCategory === 'durable' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setFilter('batch_expiry')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    filter === 'batch_expiry'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Batch Expiry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilter('low_stock')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                    filter === 'low_stock' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Low-Stock Alerts
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -141,7 +140,9 @@ export function NotificationCenter({
             <Bell className="w-8 h-8 text-slate-300 mx-auto" />
             <p className="text-sm font-medium text-slate-700">No active alerts in this category</p>
             <p className="text-xs text-slate-500">
-              Alerts appear automatically when warranties or batches approach expiry, or when stock falls below threshold.
+              {shopkeeperCategory === 'durable'
+                ? 'Alerts appear when batches approach expiry, expire, or reach the low-stock threshold.'
+                : 'Alerts appear when warranties approach expiry.'}
             </p>
           </div>
         ) : (
@@ -169,7 +170,7 @@ export function NotificationCenter({
                     ·
                   </span>
                   <span className="text-slate-600">
-                    {n.category === 'electronic' ? 'Electronic Gadgets' : 'Durable / Expiry-Based'}
+                    {n.category === 'electronic' ? 'Electronic Gadgets' : 'Durable Products'}
                   </span>
                   {!n.read && (
                     <>

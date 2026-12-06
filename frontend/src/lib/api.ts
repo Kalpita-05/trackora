@@ -87,11 +87,11 @@ export async function generateAdditionalBatchUnitQrs(
 // ---------------------------------------------------------------------------
 // QR lookup — extracts the id from a scanned URL or bare id string.
 // ---------------------------------------------------------------------------
-export async function lookupQrPayload(idOrUrl: string, token?: string): Promise<QrLookupResult> {
+export async function lookupQrPayload(idOrUrl: string, token?: string, serialNumber?: string): Promise<QrLookupResult> {
   const id = extractIdFromUrl(idOrUrl);
   return apiFetch('/api/qr/lookup', {
     method: 'POST',
-    body: JSON.stringify({ id, qrCode: idOrUrl }),
+    body: JSON.stringify({ id, qrCode: idOrUrl, serialNumber }),
   }, token);
 }
 

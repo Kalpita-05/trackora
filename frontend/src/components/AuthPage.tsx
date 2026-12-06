@@ -1,3 +1,4 @@
+import { shopkeeperCategories, shopkeeperPath, type ShopkeeperCategory } from '../lib/shopkeeperCategory';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -22,7 +23,9 @@ import { useAuth } from '../context/AuthContext';
 import { requestCustomerLoginOtpApi } from '../lib/authApi';
 import type { AuthRole } from '../types/auth';
 
-export const AuthPage: React.FC = () => {
+export const AuthPage: React.FC<{ category?: ShopkeeperCategory | null }> = ({ category }) => {
+  const { user, chooseShopkeeperCategory, logout } = useAuth();
+  const choosingForSession = user?.role === 'SHOPKEEPER';
   const {
     login,
     loginCustomerWithOtp,
@@ -32,7 +35,7 @@ export const AuthPage: React.FC = () => {
     registerShopkeeper,
   } = useAuth();
 
-  const [activeRole, setActiveRole] = useState<AuthRole>('MANUFACTURER');
+  const [activeRole, setActiveRole] = useState<AuthRole>(() => category || choosingForSession || window.location.pathname.startsWith('/shopkeeper') ? 'SHOPKEEPER' : 'MANUFACTURER');
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -95,7 +98,13 @@ export const AuthPage: React.FC = () => {
   };
 
   const handleRoleChange = (role: AuthRole) => {
-    if (activeRole === 'CUSTOMER' && loading) return;
+    if (loading || choosingForSession) return;
+    if (role === 'SHOPKEEPER') {
+      if (!category && activeRole === 'SHOPKEEPER') return;
+      window.location.assign('/shopkeeper');
+      return;
+    }
+    if (activeRole === 'SHOPKEEPER') window.history.replaceState(null, '', '/');
     setActiveRole(role);
     setIsRegisterMode(false);
     resetFormState();
@@ -121,7 +130,7 @@ export const AuthPage: React.FC = () => {
 
   const handleVerifyShopkeeperOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!shopkeeperOtpChallenge) return;
+    if (!shopkeeperOtpChallenge || !category) return;
     if (shopkeeperOtpCode.trim().length !== 6) {
       setErrorMessage('Please enter the 6-digit OTP code.');
       return;
@@ -129,7 +138,7 @@ export const AuthPage: React.FC = () => {
     setErrorMessage('');
     setLoading(true);
     try {
-      await loginShopkeeperWithOtp(shopkeeperOtpChallenge.challengeId, shopkeeperOtpCode.trim());
+      await loginShopkeeperWithOtp(shopkeeperOtpChallenge.challengeId, shopkeeperOtpCode.trim(), category);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'OTP verification failed.');
     } finally {
@@ -202,7 +211,7 @@ export const AuthPage: React.FC = () => {
             password,
             gstin: gstin.trim() || undefined,
           });
-        } else if (activeRole === 'SHOPKEEPER') {
+        } else if (activeRole === 'SHOPKEEPER' && category) {
           await registerShopkeeper({
             shopName: shopName.trim(),
             ownerName: name.trim(),
@@ -211,13 +220,13 @@ export const AuthPage: React.FC = () => {
             shopAddress: shopAddress.trim(),
             password,
             gstin: gstin.trim() || undefined,
-          });
+          }, category);
         }
       } else {
         await login({
           email: email.trim(),
           password,
-        });
+        }, activeRole === 'SHOPKEEPER' ? category ?? undefined : undefined);
       }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
@@ -243,20 +252,24 @@ export const AuthPage: React.FC = () => {
             {activeRole === 'MANUFACTURER'
               ? 'Manufacturer Portal'
               : activeRole === 'SHOPKEEPER'
-                ? 'Shopkeeper Portal'
+                ? category ? `${shopkeeperCategories[category].label} Shopkeeper` : 'Shopkeeper Portal'
                 : 'Customer Warranty Access'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400">
             {activeRole === 'MANUFACTURER'
               ? 'Register and sign in to issue QR-based electronic products and durable batches.'
               : activeRole === 'SHOPKEEPER'
-                ? 'Sign in to register digital warranties and manage durable inventory stock.'
+                ? category === 'electronics'
+                  ? 'Sign in to manage customer warranties.'
+                  : category === 'durable'
+                    ? 'Sign in to manage batch inventory and stock alerts.'
+                    : 'Choose your Shopkeeper workspace.'
                 : 'Scan & verify authentic product warranties and expiry notifications.'}
           </p>
         </div>
 
         {/* 3 Role Selection Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-900/80 border border-slate-800 rounded-2xl shadow-xl">
+        {!choosingForSession && <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-900/80 border border-slate-800 rounded-2xl shadow-xl">
           <button
             type="button"
             onClick={() => handleRoleChange('MANUFACTURER')}
@@ -295,7 +308,9 @@ export const AuthPage: React.FC = () => {
             <UserCheck className="w-4 h-4" />
             <span>Customer</span>
           </button>
-        </div>
+        </div>}
+
+        {activeRole === 'SHOPKEEPER' && category && <a href="/shopkeeper" className="block text-sm text-emerald-300 underline">Choose another Shopkeeper workspace</a>}
 
         {/* Main Form Card */}
         <div className="bg-slate-900/90 border border-slate-800/90 rounded-2xl p-6 sm:p-7 shadow-2xl backdrop-blur-md">
@@ -327,7 +342,26 @@ export const AuthPage: React.FC = () => {
           )}
 
           {/* CUSTOMER TAB CONTENT */}
-          {activeRole === 'CUSTOMER' ? (
+          {activeRole === 'SHOPKEEPER' && !category ? (
+            <div className="grid gap-3">
+              {(['electronics', 'durable'] as const).map((choice) => (
+                <a
+                  key={choice}
+                  href={shopkeeperPath(choice, 'login')}
+                  onClick={(event) => {
+                    if (choosingForSession) {
+                      event.preventDefault();
+                      chooseShopkeeperCategory(choice);
+                    }
+                  }}
+                  className="rounded-xl border border-slate-700 px-4 py-3 text-sm font-semibold text-emerald-300 hover:bg-slate-800"
+                >
+                  {shopkeeperCategories[choice].label} Shopkeeper
+                </a>
+              ))}
+              {choosingForSession && <button type="button" onClick={logout} className="text-sm text-slate-300 underline">Sign Out</button>}
+            </div>
+          ) : activeRole === 'CUSTOMER' ? (
             <form onSubmit={handleCustomerSubmit} className="space-y-4">
               {customerChallenge ? (
                 <div className="space-y-2">

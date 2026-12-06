@@ -86,6 +86,20 @@ public class QrLookupService {
         return QrLookupResponse.notFound("No registered product or batch matched QR identifier \"" + id + "\".");
     }
 
+    public QrLookupResponse lookupShopkeeperSerial(String serialNumber, String shopkeeperId) {
+        List<ElectronicUnit> matches = electronicUnitRepository.findBySerialNumber(serialNumber.trim()).stream()
+                .filter(unit -> "unregistered".equals(unit.getStatus())
+                        || shopkeeperId.equals(unit.getShopkeeperId()))
+                .limit(2)
+                .toList();
+        if (matches.size() > 1) {
+            return QrLookupResponse.notFound("Multiple products match this serial number. Scan the product QR instead.");
+        }
+        return matches.isEmpty()
+                ? QrLookupResponse.notFound("No electronic product matched this serial number or QR.")
+                : QrLookupResponse.electronic(ElectronicProductDto.fromEntity(matches.get(0)));
+    }
+
     /**
      * Public scan page lookup (Requirement 4).
      * Accessible without login; strictly omits customer and shopkeeper personal info.

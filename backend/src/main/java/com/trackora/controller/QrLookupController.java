@@ -6,6 +6,7 @@ import com.trackora.service.QrLookupService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -53,12 +54,18 @@ public class QrLookupController {
      * Accepts only the exact ID or full URL.
      */
     @PostMapping("/api/qr/lookup")
-    public ResponseEntity<QrLookupResponse> inAppLookup(@RequestBody Map<String, String> body) {
+    public ResponseEntity<QrLookupResponse> inAppLookup(@RequestBody Map<String, String> body, Authentication authentication) {
         String input = body.get("id");
         if (input == null || input.isBlank()) {
             input = body.get("qrCode");
         }
         QrLookupResponse response = qrLookupService.lookup(input);
+        String serialNumber = body.get("serialNumber");
+        if (!response.found() && serialNumber != null && !serialNumber.isBlank()
+                && authentication != null && authentication.getAuthorities().stream()
+                        .anyMatch(authority -> "ROLE_SHOPKEEPER".equals(authority.getAuthority()))) {
+            response = qrLookupService.lookupShopkeeperSerial(serialNumber, authentication.getName());
+        }
         return ResponseEntity.ok(response);
     }
 

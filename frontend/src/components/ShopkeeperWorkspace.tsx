@@ -1,3 +1,5 @@
+import { shopkeeperCategories, type ShopkeeperCategory, type ShopkeeperTab } from '../lib/shopkeeperCategory';
+import type { AppNotification } from '../types/domain';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -19,7 +21,6 @@ import {
   claimBatch,
   lookupQrPayload,
   updateBatchRemainingStock,
-  verifyOtpBatch,
   verifyOtpElectronic,
 } from '../lib/api';
 import { formatReadableDate, getExpiryStatusInfo, normalizeMobileDisplay } from '../lib/format';
@@ -36,13 +37,14 @@ import { QrScannerModal } from './QrScannerModal';
 import { RoleHeroBanner } from './RoleHeroBanner';
 
 interface ShopkeeperWorkspaceProps {
-  activeTab: 'overview' | 'electronics' | 'batches' | 'notifications';
-  onTabChange: (tab: 'overview' | 'electronics' | 'batches' | 'notifications') => void;
+  category: ShopkeeperCategory;
+  shopNotifications: AppNotification[];
+  activeTab: ShopkeeperTab;
+  onTabChange: (tab: ShopkeeperTab) => void;
   state: RegistryStateResponse;
   onStateChange: (next: RegistryStateResponse) => void;
   shopkeeperMobile: string;
   shopkeeperName: string;
-  onChangeShopkeeper: (mobile: string, name: string) => void;
 }
 
 export function ShopkeeperWorkspace({
@@ -52,10 +54,13 @@ export function ShopkeeperWorkspace({
   onStateChange,
   shopkeeperMobile,
   shopkeeperName,
-  onChangeShopkeeper,
+  category,
+  shopNotifications,
 }: ShopkeeperWorkspaceProps) {
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [scannerScope, setScannerScope] = useState<'electronic_only' | 'durable_only'>('electronic_only');
+  const isElectronics = category === 'electronics';
+  const scannerScope = isElectronics ? 'electronic_only' : 'durable_only';
+  const { label, productTab } = shopkeeperCategories[category];
   const [lookupResult, setLookupResult] = useState<QrLookupResult | null>(null);
   const [scanError, setScanError] = useState('');
   const [manualQrInput, setManualQrInput] = useState('');
@@ -67,8 +72,10 @@ export function ShopkeeperWorkspace({
   const [elecSuccessMsg, setElecSuccessMsg] = useState('');
 
   const [batchSuccessMsg, setBatchSuccessMsg] = useState('');
+  const [claimingBatch, setClaimingBatch] = useState(false);
   const [stockBusyId, setStockBusyId] = useState<string | null>(null);
   const [batchSearch, setBatchSearch] = useState('');
+  const [inspectedBatchId, setInspectedBatchId] = useState<string | null>(null);
 
   const normalizedShopMobile = normalizeMobileDisplay(shopkeeperMobile);
 
@@ -84,35 +91,29 @@ export function ShopkeeperWorkspace({
       normalizeMobileDisplay(b.shopkeeperMobile || '') === normalizedShopMobile,
   );
 
-  const shopNotifications = state.notifications.filter(
-    (n) => n.recipientRole === 'shopkeeper' && normalizeMobileDisplay(n.recipientMobile) === normalizedShopMobile,
-  );
-
   const lowStockBatches = shopBatches.filter((b) => b.remainingQuantity <= b.lowStockThreshold);
 
-  const handleQrScan = async (qrCode: string, expectedScope: 'electronic_only' | 'durable_only') => {
+  const handleQrScan = async (qrCode: string, allowSerial = false) => {
     setScannerOpen(false);
     setScanError('');
+    setLookupResult(null);
     setElecSuccessMsg('');
     setBatchSuccessMsg('');
     try {
-      const res = await lookupQrPayload(qrCode);
+      const res = await lookupQrPayload(qrCode, undefined, allowSerial ? qrCode : undefined);
       if (!res.found) {
-        setLookupResult(null);
         setScanError(res.error || 'QR code not recognized.');
         return;
       }
-      if (expectedScope === 'electronic_only' && res.category !== 'electronic') {
-        setLookupResult(null);
+      if (scannerScope === 'electronic_only' && res.category !== 'electronic') {
         setScanError(
-          'This QR belongs to a durable/expiry-based product batch. Switch to "Durable Batch Stock" to receive and track batches.',
+          'This is a durable product QR. Sign in to Durable Products to receive or track a batch.',
         );
         return;
       }
-      if (expectedScope === 'durable_only' && res.category !== 'durable') {
-        setLookupResult(null);
+      if (scannerScope === 'durable_only' && res.category !== 'durable') {
         setScanError(
-          'This QR belongs to an electronic gadget. Switch to "Electronic Warranty Desk" to register customer purchases.',
+          'This is an electronic product QR. Sign in to Electronics to register the purchase.',
         );
         return;
       }
@@ -122,8 +123,7 @@ export function ShopkeeperWorkspace({
     }
   };
 
-  const openScannerFor = (scope: 'electronic_only' | 'durable_only') => {
-    setScannerScope(scope);
+  const openScanner = () => {
     setScannerOpen(true);
   };
 
@@ -150,6 +150,7 @@ export function ShopkeeperWorkspace({
   });
 
   const filteredBatches = shopBatches.filter((b) => {
+    if (inspectedBatchId) return b.id === inspectedBatchId;
     const q = batchSearch.toLowerCase();
     return (
       !q ||
@@ -159,15 +160,15 @@ export function ShopkeeperWorkspace({
     );
   });
 
-  const kpis = [
-    {
-      label: 'Customer Warranties Managed',
-      value: shopRegisteredElectronics.length,
-      sub: 'Stored digital warranty cards',
-      icon: <ShieldCheck className="w-5 h-5 text-teal-600" />,
-      iconBg: 'bg-teal-50 border-teal-100',
-      valueColor: 'text-slate-900',
-    },
+  const warrantyKpi = {
+    label: 'Customer Warranties Managed',
+    value: shopRegisteredElectronics.length,
+    sub: 'Stored digital warranty cards',
+    icon: <ShieldCheck className="w-5 h-5 text-teal-600" />,
+    iconBg: 'bg-teal-50 border-teal-100',
+    valueColor: 'text-slate-900',
+  };
+  const durableKpis = [
     {
       label: 'Linked Durable Batches',
       value: shopBatches.length,
@@ -184,15 +185,16 @@ export function ShopkeeperWorkspace({
       iconBg: 'bg-amber-50 border-amber-100',
       valueColor: 'text-amber-700',
     },
-    {
-      label: 'Unread Notifications',
-      value: shopNotifications.filter((n) => !n.read).length,
-      sub: 'Warranty, expiry & stock alerts',
-      icon: <Bell className="w-5 h-5 text-blue-600" />,
-      iconBg: 'bg-blue-50 border-blue-100',
-      valueColor: 'text-slate-900',
-    },
   ];
+  const unreadKpi = {
+    label: 'Unread Alerts',
+    value: shopNotifications.filter((n) => !n.read).length,
+    sub: isElectronics ? 'Warranty alerts' : 'Expiry & stock alerts',
+    icon: <Bell className="w-5 h-5 text-blue-600" />,
+    iconBg: 'bg-blue-50 border-blue-100',
+    valueColor: 'text-slate-900',
+  };
+  const kpis = [...(isElectronics ? [warrantyKpi] : durableKpis), unreadKpi];
 
   return (
     <div className="space-y-6">
@@ -202,26 +204,6 @@ export function ShopkeeperWorkspace({
           <span className="font-semibold text-slate-900">{shopkeeperName}</span>{' '}
           <span aria-hidden="true">·</span>{' '}
           <span className="font-mono text-slate-800">{normalizedShopMobile}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <label htmlFor="shop-profile-select" className="text-xs text-slate-500 whitespace-nowrap">
-            Switch Store:
-          </label>
-          <select
-            id="shop-profile-select"
-            value={normalizedShopMobile}
-            onChange={(e) => {
-              const found = state.knownShopkeepers.find((s) => s.mobile === e.target.value);
-              if (found) onChangeShopkeeper(found.mobile, found.name);
-            }}
-            className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
-          >
-            {state.knownShopkeepers.map((s) => (
-              <option key={s.mobile} value={s.mobile}>
-                {s.name} ({s.mobile})
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 
@@ -237,31 +219,25 @@ export function ShopkeeperWorkspace({
           >
             <RoleHeroBanner
               accent="teal"
-              kicker="Shopkeeper Operations Desk"
-              title="Activate customer warranties and monitor batch expiry in real time"
-              description="Scan individual electronic product QRs with customer OTP consent to issue digital warranty cards, or scan received durable batches to track remaining stock and expiry dates."
+              kicker={`${label} Shopkeeper`}
+              title={`${label} Overview`}
+              description={isElectronics
+                ? 'Scan electronic product QRs and verify customer consent via OTP to issue digital warranty cards.'
+                : 'Scan received batch QRs to track remaining stock and expiry dates.'}
               imageSrc="/src/assets/images/hero_shopkeeper_retail_1795364214877.jpg"
               imageAlt="Modern retail electronics and wellness boutique counter"
               fallbackIcon={<Store className="w-10 h-10" />}
               primaryAction={{
-                label: 'Scan Electronic Product QR',
-                icon: <QrCode className="w-4 h-4" />,
+                label: isElectronics ? 'Scan Electronic Product QR' : 'Scan Batch QR',
+                icon: isElectronics ? <QrCode className="w-4 h-4" /> : <Boxes className="w-4 h-4" />,
                 onClick: () => {
-                  onTabChange('electronics');
-                  openScannerFor('electronic_only');
-                },
-              }}
-              secondaryAction={{
-                label: 'Scan Batch QR',
-                icon: <Boxes className="w-4 h-4" />,
-                onClick: () => {
-                  onTabChange('batches');
-                  openScannerFor('durable_only');
+                  onTabChange(productTab);
+                  openScanner();
                 },
               }}
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {kpis.map((kpi, idx) => (
                 <motion.div
                   key={kpi.label}
@@ -285,7 +261,7 @@ export function ShopkeeperWorkspace({
               ))}
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {isElectronics ? (
               <motion.div
                 whileHover={{ y: -2 }}
                 className="bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-2xl p-6 flex flex-col justify-between gap-4 shadow-xs hover:shadow-md transition-all"
@@ -307,7 +283,7 @@ export function ShopkeeperWorkspace({
                     whileTap={{ scale: 0.97 }}
                     onClick={() => {
                       onTabChange('electronics');
-                      openScannerFor('electronic_only');
+                      openScanner();
                     }}
                     className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-xl hover:bg-teal-700 transition-colors"
                   >
@@ -316,7 +292,7 @@ export function ShopkeeperWorkspace({
                   </motion.button>
                 </div>
               </motion.div>
-
+            ) : (
               <motion.div
                 whileHover={{ y: -2 }}
                 className="bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-2xl p-6 flex flex-col justify-between gap-4 shadow-xs hover:shadow-md transition-all"
@@ -338,7 +314,7 @@ export function ShopkeeperWorkspace({
                     whileTap={{ scale: 0.97 }}
                     onClick={() => {
                       onTabChange('batches');
-                      openScannerFor('durable_only');
+                      openScanner();
                     }}
                     className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors"
                   >
@@ -347,11 +323,11 @@ export function ShopkeeperWorkspace({
                   </motion.button>
                 </div>
               </motion.div>
-            </div>
+            )}
           </motion.div>
         )}
 
-        {activeTab === 'electronics' && (
+        {isElectronics && activeTab === 'electronics' && (
           <motion.div
             key="shop-electronics"
             initial={{ opacity: 0, y: 8 }}
@@ -374,7 +350,7 @@ export function ShopkeeperWorkspace({
                   type="button"
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => openScannerFor('electronic_only')}
+                  onClick={() => openScanner()}
                   className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-xl hover:bg-teal-700 transition-colors whitespace-nowrap shrink-0 shadow-xs"
                 >
                   <QrCode className="w-4 h-4" />
@@ -385,7 +361,7 @@ export function ShopkeeperWorkspace({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (manualQrInput.trim()) handleQrScan(manualQrInput.trim(), 'electronic_only');
+                  if (manualQrInput.trim()) handleQrScan(manualQrInput.trim(), true);
                 }}
                 className="flex flex-col sm:flex-row gap-2"
               >
@@ -393,7 +369,7 @@ export function ShopkeeperWorkspace({
                   type="text"
                   value={manualQrInput}
                   onChange={(e) => setManualQrInput(e.target.value)}
-                  placeholder="Or enter electronic QR code / serial (e.g. VERICHAIN:ELC:ELC-2026-1044)"
+                  placeholder="Or enter electronic QR URL, ID, or serial number"
                   className="flex-1 px-3.5 py-2 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
                 <button
@@ -512,8 +488,7 @@ export function ShopkeeperWorkspace({
                             shopkeeperName,
                           });
                           onStateChange(res.state);
-                          setLookupResult(null);
-                          setSelectedWarrantyCard(res.product);
+                                            setSelectedWarrantyCard(res.product);
                           setElecSuccessMsg(
                             `Digital Warranty Card ${res.product.warrantyCardNumber} issued for ${res.product.customerMobile}. Accessible to both shopkeeper and customer.`,
                           );
@@ -620,7 +595,7 @@ export function ShopkeeperWorkspace({
           </motion.div>
         )}
 
-        {activeTab === 'batches' && (
+        {!isElectronics && activeTab === 'batches' && (
           <motion.div
             key="shop-batches"
             initial={{ opacity: 0, y: 8 }}
@@ -634,14 +609,14 @@ export function ShopkeeperWorkspace({
                 <div>
                   <h2 className="text-base font-semibold text-slate-900">Receive Durable / Expiry-Based Batch</h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Scan batch QR (or a batch-linked unit QR) and verify your shopkeeper mobile via consent-gated OTP
+                    Paste a batch URL, scan a QR code, or upload a QR image. Review the batch details before confirming the claim.
                   </p>
                 </div>
                 <motion.button
                   type="button"
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => openScannerFor('durable_only')}
+                  onClick={() => openScanner()}
                   className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-xl hover:bg-teal-700 transition-colors whitespace-nowrap shrink-0 shadow-xs"
                 >
                   <QrCode className="w-4 h-4" />
@@ -652,7 +627,7 @@ export function ShopkeeperWorkspace({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (manualQrInput.trim()) handleQrScan(manualQrInput.trim(), 'durable_only');
+                  if (manualQrInput.trim()) handleQrScan(manualQrInput.trim());
                 }}
                 className="flex flex-col sm:flex-row gap-2"
               >
@@ -660,7 +635,7 @@ export function ShopkeeperWorkspace({
                   type="text"
                   value={manualQrInput}
                   onChange={(e) => setManualQrInput(e.target.value)}
-                  placeholder="Or enter batch QR / unit QR (e.g. VERICHAIN:BAT:BAT-2026-304)"
+                  placeholder="Or enter batch or linked-unit QR URL or ID"
                   className="flex-1 px-3.5 py-2 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
                 <button
@@ -731,66 +706,45 @@ export function ShopkeeperWorkspace({
                       stock in the inventory table below.
                     </div>
                   ) : (
-                    <div className="space-y-4">
-                      <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl space-y-3">
-                        <div className="text-sm text-teal-950 font-semibold flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-teal-700" />
-                          <span>One-Tap Batch Claim (Instant &amp; Atomic)</span>
-                        </div>
-                        <p className="text-xs text-teal-800 leading-relaxed">
-                          I ({shopkeeperName}) consent to linking batch {lookupResult.durableBatch.batchNumber} ({lookupResult.durableBatch.productName}) to shopkeeper mobile {normalizedShopMobile} for expiry alerts and stock monitoring.
-                        </p>
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.97 }}
-                          onClick={async () => {
-                            try {
-                              const res = await claimBatch(lookupResult.durableBatch!.id, {
-                                consentAccepted: true,
-                                consentText: `Shopkeeper ${shopkeeperName} (${normalizedShopMobile}) claimed batch ${lookupResult.durableBatch!.batchNumber}.`,
-                              });
-                              onStateChange(res.state);
-                              setLookupResult(null);
-                              setBatchSuccessMsg(
-                                `Batch ${res.batch.batchNumber} claimed atomically and added to ${res.batch.shopkeeperName} inventory.`
-                              );
-                            } catch (err) {
-                              setScanError(err instanceof Error ? err.message : 'Failed to claim batch.');
-                            }
-                          }}
-                          className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors"
-                        >
-                          Confirm &amp; Claim Batch
-                        </motion.button>
+                    <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl space-y-3">
+                      <div className="text-sm text-teal-950 font-semibold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-teal-700" />
+                        <span>One-Tap Batch Claim (Instant &amp; Atomic)</span>
                       </div>
-
-                      <div className="relative flex py-1 items-center">
-                        <div className="flex-grow border-t border-slate-200" />
-                        <span className="flex-shrink mx-3 text-slate-400 text-[11px] uppercase tracking-wider">Or verify via OTP challenge</span>
-                        <div className="flex-grow border-t border-slate-200" />
-                      </div>
-
-                      <OtpVerificationStep
-                        mobile={normalizedShopMobile}
-                        purpose="batch_linking"
-                        targetId={lookupResult.durableBatch.id}
-                        consentLabel={`I (${shopkeeperName}) consent to linking batch ${lookupResult.durableBatch.batchNumber} (${lookupResult.durableBatch.productName}) to shopkeeper mobile ${normalizedShopMobile} for expiry alerts and stock monitoring.`}
-                        submitLabel="Verify OTP & Link Batch"
-                        onVerified={async (challengeId, otpCode) => {
-                          const res = await verifyOtpBatch({
-                            challengeId,
-                            otpCode,
-                            batchId: lookupResult.durableBatch!.id,
-                            shopkeeperMobile: normalizedShopMobile,
-                            shopkeeperName,
-                          });
-                          onStateChange(res.state);
-                          setLookupResult(null);
-                          setBatchSuccessMsg(
-                            `Batch ${res.batch.batchNumber} verified and added to ${res.batch.shopkeeperName} inventory.`,
-                          );
+                      <p className="text-xs text-teal-800 leading-relaxed">
+                        I ({shopkeeperName}) consent to linking batch {lookupResult.durableBatch.batchNumber} ({lookupResult.durableBatch.productName}) to shopkeeper mobile {normalizedShopMobile} for expiry alerts and stock monitoring.
+                      </p>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.97 }}
+                        disabled={claimingBatch}
+                        onClick={async () => {
+                          setClaimingBatch(true);
+                          setScanError('');
+                          try {
+                            const res = await claimBatch(lookupResult.durableBatch!.id, {
+                              consentAccepted: true,
+                              consentText: `Shopkeeper ${shopkeeperName} (${normalizedShopMobile}) claimed batch ${lookupResult.durableBatch!.batchNumber}.`,
+                            });
+                            onStateChange(res.state);
+                            setLookupResult((current) =>
+                              current?.durableBatch?.id === res.batch.id
+                                ? { ...current, durableBatch: res.batch }
+                                : current,
+                            );
+                            setBatchSuccessMsg(
+                              `Batch ${res.batch.batchNumber} added to ${res.batch.shopkeeperName} inventory.`
+                            );
+                          } catch (err) {
+                            setScanError(err instanceof Error ? err.message : 'Failed to claim batch.');
+                          } finally {
+                            setClaimingBatch(false);
+                          }
                         }}
-                      />
+                        className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors disabled:opacity-50"
+                      >
+                        Confirm &amp; Claim Batch
+                      </motion.button>
                     </div>
                   )}
                 </motion.div>
@@ -810,7 +764,10 @@ export function ShopkeeperWorkspace({
                   <input
                     type="text"
                     value={batchSearch}
-                    onChange={(e) => setBatchSearch(e.target.value)}
+                    onChange={(e) => {
+                      setInspectedBatchId(null);
+                      setBatchSearch(e.target.value);
+                    }}
                     placeholder="Filter by product or batch..."
                     className="pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 w-full sm:w-56"
                   />
@@ -954,11 +911,18 @@ export function ShopkeeperWorkspace({
           >
             <NotificationCenter
               role="shopkeeper"
+              shopkeeperCategory={category}
               notifications={shopNotifications}
               state={state}
               onStateChange={onStateChange}
               onInspectElectronic={(prod) => setSelectedWarrantyCard(prod)}
-              onInspectBatch={() => onTabChange('batches')}
+              onInspectBatch={(id) => {
+                const batch = shopBatches.find((item) => item.id === id);
+                if (!batch) return;
+                setInspectedBatchId(batch.id);
+                setBatchSearch(batch.batchNumber);
+                onTabChange('batches');
+              }}
             />
           </motion.div>
         )}
@@ -967,7 +931,7 @@ export function ShopkeeperWorkspace({
       <QrScannerModal
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
-        onScan={(qr) => handleQrScan(qr, scannerScope)}
+        onScan={handleQrScan}
         title={
           scannerScope === 'electronic_only'
             ? 'Scan Electronic Product QR Code'

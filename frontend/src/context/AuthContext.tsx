@@ -1,3 +1,4 @@
+import { parseShopkeeperCategory, shopkeeperPath, type ShopkeeperCategory } from '../lib/shopkeeperCategory';
 import React, { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type {
   AuthResponse,
@@ -18,12 +19,14 @@ import {
 
 interface AuthContextType {
   user: AuthUser | null;
+  shopkeeperCategory: ShopkeeperCategory | null;
+  chooseShopkeeperCategory: (category: ShopkeeperCategory) => void;
   token: string | null;
   isAuthenticated: boolean;
   restoringSession: boolean;
   loginCustomerWithOtp: (challengeId: string, otpCode: string) => Promise<void>;
-  login: (payload: LoginPayload) => Promise<void>;
-  loginShopkeeperWithOtp: (challengeId: string, otpCode: string) => Promise<void>;
+  login: (payload: LoginPayload, category?: ShopkeeperCategory) => Promise<void>;
+  loginShopkeeperWithOtp: (challengeId: string, otpCode: string, category: ShopkeeperCategory) => Promise<void>;
   requestShopkeeperLoginOtp: (mobile: string) => Promise<{
     challengeId: string;
     maskedMobile: string;
@@ -31,11 +34,13 @@ interface AuthContextType {
     demoOtp?: string;
   }>;
   registerManufacturer: (payload: ManufacturerRegisterPayload) => Promise<void>;
-  registerShopkeeper: (payload: ShopkeeperRegisterPayload) => Promise<void>;
+  registerShopkeeper: (payload: ShopkeeperRegisterPayload, category: ShopkeeperCategory) => Promise<void>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const categoryKey = 'trackora.shopkeeperCategory';
 
 let globalToken: string | null = null;
 const persistentSessions = [
@@ -56,6 +61,7 @@ export function getGlobalToken(): string | null {
 }
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [shopkeeperCategory, setShopkeeperCategory] = useState<ShopkeeperCategory | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [restoringSession, setRestoringSession] = useState(() => !!readSavedSession());
@@ -74,6 +80,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       globalToken = savedToken;
       setToken(savedToken);
       setUser(profile);
+      if (role === 'SHOPKEEPER') {
+        setShopkeeperCategory(parseShopkeeperCategory(sessionStorage.getItem(categoryKey)));
+      }
     }).catch(() => {
       if (active) sessionStorage.removeItem(key);
     }).finally(() => {
@@ -82,7 +91,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return () => { active = false; };
   }, []);
 
-  const startSession = (res: AuthResponse) => {
+  const saveCategory = (category: ShopkeeperCategory | null) => {
+    if (category) sessionStorage.setItem(categoryKey, category);
+    else sessionStorage.removeItem(categoryKey);
+    setShopkeeperCategory(category);
+  };
+
+  const chooseShopkeeperCategory = (category: ShopkeeperCategory) => {
+    if (user?.role !== 'SHOPKEEPER' || shopkeeperCategory) return;
+    window.history.replaceState(null, '', shopkeeperPath(category, 'overview'));
+    saveCategory(category);
+  };
+
+  const startSession = (res: AuthResponse, category?: ShopkeeperCategory) => {
+    saveCategory(res.user.role === 'SHOPKEEPER' ? category ?? null : null);
     const session = persistentSessions.find(({ role }) => role === res.user.role);
     if (session) sessionStorage.setItem(session.key, res.token);
     globalToken = res.token;
@@ -96,12 +118,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     startSession(res);
   };
 
-  const login = async (payload: LoginPayload) => {
-    startSession(await loginApi(payload));
+  const login = async (payload: LoginPayload, category?: ShopkeeperCategory) => {
+    startSession(await loginApi(payload), category);
   };
 
-  const loginShopkeeperWithOtp = async (challengeId: string, otpCode: string) => {
-    startSession(await verifyShopkeeperLoginOtpApi(challengeId, otpCode));
+  const loginShopkeeperWithOtp = async (challengeId: string, otpCode: string, category: ShopkeeperCategory) => {
+    startSession(await verifyShopkeeperLoginOtpApi(challengeId, otpCode), category);
   };
 
   const requestShopkeeperLoginOtp = async (mobile: string) => {
@@ -115,13 +137,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser(res.user);
   };
 
-  const registerShopkeeper = async (payload: ShopkeeperRegisterPayload) => {
-    startSession(await registerShopkeeperApi(payload));
+  const registerShopkeeper = async (payload: ShopkeeperRegisterPayload, category: ShopkeeperCategory) => {
+    startSession(await registerShopkeeperApi(payload), category);
   };
 
   const logout = () => {
     const session = persistentSessions.find(({ role }) => role === user?.role);
     if (session) sessionStorage.removeItem(session.key);
+    saveCategory(null);
+    if (user?.role === 'SHOPKEEPER') window.history.replaceState(null, '', '/shopkeeper');
     globalToken = null;
     setToken(null);
     setUser(null);
@@ -131,6 +155,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     <AuthContext.Provider
       value={{
         user,
+        shopkeeperCategory,
+        chooseShopkeeperCategory,
         token,
         isAuthenticated: !!token && !!user,
         restoringSession,
